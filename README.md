@@ -68,6 +68,10 @@ No data download is needed to verify the theorem. The [optional design script](d
 
 ## Lean scope
 
+> *I need someone to Lean on*
+
+[Bounds.lean](Bounds.lean) proves the error bound assuming `Tail.tableOK`. The next step is to prove this condition in Lean for the 65 rows that the two independent programs check below.
+
 In an existing built Mathlib checkout at commit `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`, with Lean 4.36.0, use the following commands with the source paths resolved relative to your checkout. No project-specific Lean modules are required.
 
 ```sh
