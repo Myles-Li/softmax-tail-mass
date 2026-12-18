@@ -1,16 +1,20 @@
 # Softmax tail mass at variable temperature
 
-A teacher scores a training prefix once. A smaller model later needs a different temperature. Even if the same twenty tokens stay on top, the probability of **everything else** can change sharply. How many numbers should the cache writer leave behind?
+A teacher scores a training prefix once. One student uses the scores as they are. Another wants a softer distribution. The same twenty tokens stay on top, but the probability of **everything else** can change sharply. How much extra information lets both students reuse the same cache?
 
-**Four power sums suffice. Three can fail even at infinite precision.** This is a worst-case result for fixed global sample locations including both endpoints, a 100,000-token vocabulary, an exact top-20 head and temperatures from 1 to 2. The goal is absolute error at most 0.01 in the remaining mass. [EULLM already stores several normalizers](https://github.com/eullm/eullm/pull/427). The new result concerns every temperature in the interval and rules out every placement of the third measurement in this model.
+**Four sampled sums suffice. Three fail even with exact readings.** Each sum combines the remaining tokens at one temperature. This sample count applies to 100,000 tokens, exact relative logits for the top 20, and fixed global sampling points including both endpoints of the temperature interval [1, 2]. The goal is an absolute error of at most one percentage point for every row and every temperature. [EULLM already stores multiple normalizers](https://github.com/eullm/eullm/pull/427) for a fixed menu. We cover the entire interval and rule out every placement of the third sample under these assumptions.
 
-- [Paper](paper.pdf) and [English source](paper.typ) contain the theorem, proof, references and limits. Version 1.0.
-- [Explicit collisions](Collision.lean) give two finite rows with the same three sums and a probability gap above 0.028. This works even if the decoder is nonlinear.
-- [Decoder](cache.py) and [weights](weights.txt) guarantee error at most 0.00876 in exact arithmetic. The original fields take eight bytes. A second format uses **five bytes**, so the lower bound concerns measurements, not bits.
-- [Independent polynomial check](crosscheck.py) also exhibits an input where log-cubic interpolation misses by more than 1.6 percentage points even on exact sums.
-- [Formal scope](#lean-scope) distinguishes the Lean results from the finite arithmetic checks.
+- **Lower bound.** [Two finite rows](Collision.lean) can give identical readings at all three chosen temperatures while differing elsewhere by more than 2.8 percentage points. Even a nonlinear decoder must miss one answer by over 1.4 points.
+- **Upper bound.** The [decoder](cache.py) and [table](weights.txt) limit error to 0.876 percentage points with four rounded sums, allowing for quantization in exact arithmetic. The original square-root codes take 8 bytes per row. A second logarithmic format uses **5 bytes for the tail alone**. Both exclude the head, IDs, indexing and alignment. Optimal bit cost remains open.
+- **Evidence.** [Paper](paper.pdf) · [Typst source](paper.typ) · [Lean scope](#lean-scope) · [Independent arithmetic](crosscheck.py). The 10-page paper remains at v1.0. The v1.1 experiment supplement is separate.
 
-This does not recover token-level tail probabilities. Fixed or preplanned temperatures may need just one field per row. The project makes no speedup, full-vocabulary KL or downstream accuracy claim.
+## What happened in student training?
+
+The [v1.1 experiments](experiments/README.md) include **both** a failed pilot and a follow-up with different openings. We trained only a copy of the TinyStories-1M output projection against a TinyStories-28M teacher. The pilot reduced agreement with the teacher's first choice from 58.33% to 52.17% even with exact 21-class targets.
+
+Here the 21 classes are the teacher’s twenty leading tokens and a single “other” category. In the follow-up, the 5-byte method and those exact targets led to the same first choice at every paired test position, across all three training seeds. Simple log-cubic interpolation did too. Agreement with the teacher averaged 60.00%, compared with 59.58% before training. The gap between the teacher’s and student’s full distributions (KL, lower is better) at temperature 1 rose slightly for the compressed targets, though it fell on average at the three training temperatures. The 480 test positions came from just **eight openings**. This provides no reliable evidence of a quality or speed gain.
+
+On [16 GPT-2 positions at 129 queries](experiments/README.md#gpt-2-cache-replay), the maximum tail error was 0.152 percentage points for the 5-byte table versus 0.224 for interpolation with the same fields. At 8 bytes, interpolation had the smaller observed maximum. It can still miss by over 1.6 points on a [two-level input](crosscheck.py). Use the table when the all-input bound matters. A single preplanned temperature needs only one field.
 
 ## Minimal reproduction
 
@@ -24,9 +28,10 @@ python -B cache.py
 python -B intervals.py
 python -B audit.py
 python -B replay.py
+python -B experiments/report.py
 ```
 
-Expect 952 and 6 prefix-test cells, 386 and 4 Bernstein cells, three menu collisions, two byte lengths, passing interval and boundary checks, and reports on 46 stress rows and 128 synthetic rows. The two arithmetic checkers use separate polynomial formation and positivity tests. Neither needs a solver. See [sample output](results.txt). SHA256SUMS lists the other files. On Unix run `sha256sum -c SHA256SUMS` with unmodified line endings.
+Expect 952 and 6 prefix-test cells, 386 and 4 Bernstein cells, three menu collisions, two byte lengths, passing interval and boundary checks, and reports on 46 stress rows and 128 synthetic rows. The two arithmetic checkers use separate polynomial formation and positivity tests. Neither needs a solver. See [v1.0 sample output](results.txt). The last command separately audits the [saved v1.1 measurements](experiments/measurements.json), including validation choices and prompt-level statistics. For independent GPT-2 checks and optional GPU replay see [reproduction instructions](experiments/README.md#reproduction). SHA256SUMS lists the other files. On Unix run `sha256sum -c SHA256SUMS` with unmodified line endings.
 
 ## Use
 
@@ -86,5 +91,4 @@ python -B -c "import typst; typst.compile('paper.typ',output='rebuilt.pdf',ignor
 
 ## License and attribution
 
-The original Python and Lean sources, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The original paper text, typesetting source and rendered paper, README prose and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribute the work by title, version 1.0 and the source link where obtained, retain notices and indicate changes. Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays, training text or third-party source code is included. The PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.
-
+The original Python and Lean sources, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The original paper text, typesetting source and rendered paper, both READMEs and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cite the [paper at v1.0](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.0) or [experimental supplement at v1.1](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.1) by title, version and source URL. Retain notices and indicate changes. See also [prompt attribution and external inputs](experiments/README.md#sources-and-scope-of-reuse). Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays, training text or third-party source code is included. The PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.
