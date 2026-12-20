@@ -6,7 +6,9 @@ A teacher scores a training prefix once. One student uses the scores as they are
 
 - **Lower bound.** [Two finite rows](Collision.lean) can give identical readings at all three chosen temperatures while differing elsewhere by more than 2.8 percentage points. Even a nonlinear decoder must miss one answer by over 1.4 points.
 - **Upper bound.** The [decoder](cache.py) and [table](weights.txt) limit error to 0.876 percentage points with four rounded sums, allowing for quantization in exact arithmetic. The original square-root codes take 8 bytes per row. A second logarithmic format uses **5 bytes for the tail alone**. Both exclude the head, IDs, indexing and alignment. Optimal bit cost remains open.
-- **Evidence.** [Paper](paper.pdf) · [Typst source](paper.typ) · [Lean scope](#lean-scope) · [Independent arithmetic](crosscheck.py). The 10-page paper remains at v1.0. The v1.1 experiment supplement is separate.
+- **Evidence.** [Paper](paper.pdf) · [Typst source](paper.typ) · [Lean scope](#lean-scope) · [Independent arithmetic](crosscheck.py). The [v1.1 experiments](experiments/README.md) are a separate supplement.
+
+**New in v1.2.** Previously Lean assumed a condition on the coefficient table, which two Python programs checked. [Bounds.lean](Bounds.lean) now checks all 65 rows and proves the bound for an explicit decoder using four 16-bit codes. One finite calculation uses `native_decide` and therefore trusts the Lean compiler and runtime. The five-byte encoding and floating-point implementations are outside this Lean result.
 
 ## What happened in student training?
 
@@ -23,6 +25,7 @@ Use Python 3.11 or later with assertions enabled. Run from this directory. These
 ```sh
 python -B verify.py
 python -B crosscheck.py
+python -B softcheck.py
 python -B menus.py
 python -B cache.py
 python -B intervals.py
@@ -31,7 +34,7 @@ python -B replay.py
 python -B experiments/report.py
 ```
 
-Expect 952 and 6 prefix-test cells, 386 and 4 Bernstein cells, three menu collisions, two byte lengths, passing interval and boundary checks, and reports on 46 stress rows and 128 synthetic rows. The two arithmetic checkers use separate polynomial formation and positivity tests. Neither needs a solver. See [v1.0 sample output](results.txt). The last command separately audits the [saved v1.1 measurements](experiments/measurements.json), including validation choices and prompt-level statistics. For independent GPT-2 checks and optional GPU replay see [reproduction instructions](experiments/README.md#reproduction). SHA256SUMS lists the other files. On Unix run `sha256sum -c SHA256SUMS` with unmodified line endings.
+Expect 952 and 6 prefix-test cells, 386 and 4 Bernstein cells, three menu collisions, two byte lengths, passing interval and boundary checks, and reports on 46 stress rows and 128 synthetic rows. The original checkers use different polynomial expansions and positivity tests. [softcheck.py](softcheck.py) also compares all 260 integers in Lean with [weights.txt](weights.txt) and reconstructs the 130 signed tests for each of two sets of constants. Both partitions have 952 leaves and maximum depth 9. Add `--json` for the complete cell lists. No solver is needed. See [v1.0 sample output](results.txt). The last command separately audits the [saved v1.1 measurements](experiments/measurements.json), including validation choices and prompt-level statistics. For independent GPT-2 checks and optional GPU replay see [reproduction instructions](experiments/README.md#reproduction). SHA256SUMS lists the other files. On Unix run `sha256sum -c SHA256SUMS` with unmodified line endings.
 
 ## Use
 
@@ -64,13 +67,13 @@ python -B replay.py --real
 python -B audit.py --real
 ```
 
-No data download is needed to verify the theorem. The [optional design script](design.py) reproduces the search with NumPy 2.3.2 and SciPy 1.16.2 (CPython 3.13.7). Run `python -B design.py` to print candidates. Solver changes can alter coefficients. Always verify any replacement table with both checkers. Neither the search nor the training positions are an input to the proof once the table is fixed.
+No data download is needed to verify the theorem. The [optional design script](design.py) reproduces the search with NumPy 2.3.2 and SciPy 1.16.2 (CPython 3.13.7). Run `python -B design.py` to print candidates. Solver changes can alter coefficients. For a replacement table, update both copies and rerun the arithmetic checks and Lean proofs. Neither the search nor the training positions are an input to the proof once the table is fixed.
 
 ## Lean scope
 
 > *I need someone to Lean on*
 
-[Bounds.lean](Bounds.lean) proves the error bound assuming `Tail.tableOK`. The next step is to prove this condition in Lean for the 65 rows that the two independent programs check below.
+Start with `TableReplay.decode_bound` at the end of [Bounds.lean](Bounds.lean). Given the twenty nonnegative and 99,980 nonpositive logits relative to rank twenty, it bounds the error for every inverse temperature in [1/2, 1]. The reader takes only the query, the head sum and four integers. The left row is `min(63, floor(128*s - 64))` with zero-based indices. At s = 1 the fraction is 1, so the last row is used. `TableReplay.codes_fit` proves that each integer fits in 16 bits.
 
 In an existing built Mathlib checkout at commit `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`, with Lean 4.36.0, use the following commands with the source paths resolved relative to your checkout. No project-specific Lean modules are required.
 
@@ -79,20 +82,23 @@ lake env lean -j1 /path/to/Collision.lean
 lake env lean -j1 /path/to/Bounds.lean
 ```
 
-Equivalently export the checkout's built LEAN_PATH, and run `lean -j1 Collision.lean` followed by `lean -j1 Bounds.lean`. The local check passes the same bytes via standard input. The files include `#print axioms`. See [the local transcript](lean-results.txt). The main declarations use propext, Classical.choice and Quot.sound.
+Equivalently, export the built checkout's LEAN_PATH and run `lean -j1` on each file. The [recorded output](lean-results.txt) uses the same sources on standard input with `lean -j1 --stdin`. These are local checks. The two files are self-contained apart from Mathlib.
 
-- [Collision.lean](Collision.lean) proves Tail.exact_obstruction and Tail.rounded_obstruction for every interior location and decoder, including the common unit head in P and 99,980 finite nonpositive logits. Sorting and assigning the observable IDs is described in the paper. Tail.menu checks integer identities for the separate 1,2,4 temperature menu.
-- [Bounds.lean](Bounds.lean) proves Tail.continuous assuming Tail.tableOK. Specialize to exponents (64,80,112,128) and the 65 rational rows. Tail.upper also accepts other restorations with the stated noise bound. Tail.chord_poly, Tail.quant, Tail.capacity, Tail.tv and Tail.positive_poly check important ingredients.
-- The **concrete tableOK instantiation** is verified externally by [verify.py](verify.py) and [crosscheck.py](crosscheck.py). Polynomial expansion and subdivision are outside Lean. Compact encoding uses a separate exact integer power check plus the ratio argument in the paper. Programs, machine rounding and replay are not formally verified.
+**What the checks rely on**
+
+- [Collision.lean](Collision.lean) proves `Tail.exact_obstruction` and `Tail.rounded_obstruction` for every third location and decoder, with a common head sum of twenty and lists of 99,980 nonpositive relative logits. The paper explains sorting and token IDs. `Tail.menu` checks integer identities for a separate menu of temperatures 1, 2 and 4.
+- [Bounds.lean](Bounds.lean) proves the generic error propagation in `Tail.continuous_at`, assuming `Tail.tableOK`. In `TableReplay`, the theorems `cover_ok`, `row_ok` and `table_from_checks` reduce the required inequalities to finite integer checks. These results, the lower bound and `codes_fit` use only the standard axioms `propext`, `Classical.choice` and `Quot.sound` or a subset of them.
+- `TableReplay.replay` runs those checks on the embedded table with `native_decide`. This introduces one additional [native evaluation axiom](https://lean-lang.org/doc/reference/latest/Axioms/), shown by `#print axioms`. It propagates to `table_verified`, `error_bound` and `decode_bound`. The compiler, runtime and relevant primitive implementations must be trusted for this calculation. We did not perform an independent kernel replay. No Python results are imported into Lean.
+- The logarithmic encoder has a separate argument in §3 and integer comparisons in [verify.py](verify.py). `Tail.compact_noise` assumes the ratio bounds. Program execution, byte packing, hardware rounding, and the experiments are outside these proofs.
 
 ## Rebuild the paper
 
 With Python package typst 0.15.2 (the embedded PDF creator reports 0.15.1), from this directory run
 
 ```sh
-python -B -c "import typst; typst.compile('paper.typ',output='rebuilt.pdf',ignore_system_fonts=True,timestamp=1797519600)"
+python -B -c "import typst; typst.compile('paper.typ',output='rebuilt.pdf',ignore_system_fonts=True,timestamp=1797692400)"
 ```
 
 ## License and attribution
 
-The original Python and Lean sources, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The original paper text, typesetting source and rendered paper, both READMEs and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cite the [paper at v1.0](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.0) or [experimental supplement at v1.1](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.1) by title, version and source URL. Retain notices and indicate changes. See also [prompt attribution and external inputs](experiments/README.md#sources-and-scope-of-reuse). Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays, training text or third-party source code is included. The PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.
+The original Python and Lean sources, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The original paper text, typesetting source and rendered paper, both READMEs and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cite the [paper and proofs at v1.2](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.2) or the [experimental supplement at v1.1](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.1) by title, version and source URL. Retain notices and indicate changes. See also [prompt attribution and external inputs](experiments/README.md#sources-and-scope-of-reuse). Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays, training text or third-party source code is included. The PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.

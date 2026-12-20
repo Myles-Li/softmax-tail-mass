@@ -4,7 +4,7 @@ This supplement checks two separate questions. How close is the stored tail prob
 
 ## GPT-2 cache replay
 
-Each column covers **16 consecutive positions × 129 queries** from one debug batch. Errors are absolute percentage points, pooled over the 2,064 pairs. The four samples are at inverse temperatures 1/2, 5/8, 7/8 and 1. Queries run from 128/256 to 256/256 inclusive. There are 50,257 vocabulary entries. The [original paper, §8](../paper.pdf) uses the same positions. This is a replay of those data with additional comparisons.
+Each column covers **16 consecutive positions × 129 queries** from one debug batch. Errors are absolute percentage points, pooled over the 2,064 pairs. The four samples are at inverse temperatures 1/2, 5/8, 7/8 and 1. Queries run from 128/256 to 256/256 inclusive. There are 50,257 vocabulary entries. The [paper, §8](../paper.pdf) uses the same positions. This is a replay of those data with additional comparisons.
 
 | Tail information | Readout | Field bytes | Maximum | Mean |
 |---|---|---:|---:|---:|

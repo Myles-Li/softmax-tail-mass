@@ -249,9 +249,14 @@ theorem tv (p q : ℝ) (u : I → ℝ) (hu : ∀ i, 0 ≤ u i) (hs : ∑ i, u i 
 #print axioms compact_noise
 #print axioms tv
 
-theorem coordinate {s : ℝ} (hs : 1/2 ≤ s) (hs' : s ≤ 1) :
-    ∃ n : ℕ, ∃ t : ℝ, n ≤ 63 ∧ 0 ≤ t ∧ t ≤ 1 ∧
-      ∀ x : ℝ, exp (s*x) = exp (x/128)^(64+n) * exp (x/128)^t := by
+-- Shared query rule. At s = 1 use row 63 with fractional part 1.
+def cellIndex (s : ℝ) : ℕ := min 63 ⌊128*s-64⌋₊
+def fraction (s : ℝ) : ℝ := 128*s-64-cellIndex s
+
+theorem coordinate_spec {s : ℝ} (hs : 1/2 ≤ s) (hs' : s ≤ 1) :
+    cellIndex s ≤ 63 ∧ 0 ≤ fraction s ∧ fraction s ≤ 1 ∧
+      ∀ x : ℝ, exp (s*x) = exp (x/128)^(64+cellIndex s) * exp (x/128)^fraction s := by
+  unfold fraction cellIndex
   let n := min 63 ⌊128*s-64⌋₊
   have h : 0 ≤ 128*s-64 := by linarith
   have lo : (n:ℝ) ≤ 128*s-64 := by
@@ -262,12 +267,19 @@ theorem coordinate {s : ℝ} (hs : 1/2 ≤ s) (hs' : s ≤ 1) :
     apply le_min
     · push_cast; linarith
     · exact (Nat.lt_floor_add_one _).le
-  refine ⟨n,128*s-64-n,min_le_left _ _,by linarith, by linarith,?_⟩
+  refine ⟨min_le_left _ _,by linarith, by linarith,?_⟩
   intro x
   rw [← Real.exp_nat_mul, Real.rpow_def_of_pos (Real.exp_pos _), Real.log_exp, ← Real.exp_add]
   push_cast
   congr 1
   ring
+
+#print axioms coordinate_spec
+
+theorem coordinate {s : ℝ} (hs : 1/2 ≤ s) (hs' : s ≤ 1) :
+    ∃ n : ℕ, ∃ t : ℝ, n ≤ 63 ∧ 0 ≤ t ∧ t ≤ 1 ∧
+      ∀ x : ℝ, exp (s*x) = exp (x/128)^(64+n) * exp (x/128)^t := by
+  exact ⟨cellIndex s, fraction s, coordinate_spec hs hs'⟩
 
 lemma project {l u y z a r : ℝ} (yl : l ≤ y) (yu : y ≤ u)
     (left : u-r ≤ z) (right : z ≤ l+r) :
@@ -305,7 +317,8 @@ theorem positive_poly {t : ℝ} (ht : 0 ≤ t) (ht' : t ≤ 1)
     0 ≤ horner t (a::l) := prefix_ok ht ht' l a ok
 #print axioms positive_poly
 
--- The table property is checked outside Lean using verify.py and crosscheck.py.
+-- The generic theorem assumes this row condition. TableReplay discharges it
+-- for the published entries. The two Python certificates remain independent.
 def tableOK (e : J → ℕ) (C : ℕ → J → ℝ) : Prop :=
   ∀ (n : ℕ), n ≤ 64 → ∀ w : ℝ, 0 < w → w ≤ 1 →
     |(∑ j, C n j*w^(e j))-w^(64+n)| +
@@ -314,16 +327,16 @@ def tableOK (e : J → ℕ) (C : ℕ → J → ℝ) : Prop :=
 def scores (e : J → ℕ) (x : I → ℝ) (j : J) :=
   restore (encode (∑ i, exp (((e j:ℝ)/128)*x i)))
 
-theorem continuous (e : J → ℕ) (C : ℕ → J → ℝ) (check : tableOK e C)
+theorem continuous_at (e : J → ℕ) (C : ℕ → J → ℝ) (check : tableOK e C)
     (s : ℝ) (hs : 1/2 ≤ s) (hs' : s ≤ 1) (card : Fintype.card I = 99980) :
-    ∃ n : ℕ, ∃ t : ℝ, n ≤ 63 ∧ 0 ≤ t ∧ t ≤ 1 ∧
+    let n := cellIndex s
+    let t := fraction s
     ∀ (x : I → ℝ), (∀ i, x i ≤ 0) → ∀ h : ℝ, 20 ≤ h →
     let z := max 0 (mix t (∑ j, C n j*scores e x j) (∑ j, C (n+1) j*scores e x j))
     let r := ∑ i, exp (s*x i)
     |z/(h+z) - r/(h+r)| ≤ 0.00876 := by
-  obtain ⟨n,t,hn,ht,ht',eq⟩ := coordinate hs hs'
-  refine ⟨n,t,hn,ht,ht',?_⟩
-  intro x hx h hh
+  obtain ⟨hn,ht,ht',eq⟩ := coordinate_spec hs hs'
+  intro n t x hx h hh
   let w := fun i => exp (x i/128)
   have hw : ∀ i, 0 < w i := fun _ => Real.exp_pos _
   have hw' : ∀ i, w i ≤ 1 := fun i => Real.exp_le_one_iff.mpr (by linarith [hx i])
@@ -339,6 +352,321 @@ theorem continuous (e : J → ℕ) (C : ℕ → J → ℝ) (check : tableOK e C)
   have tr (i : I) : exp (s*x i) = w i^(64+n)*w i^t := eq (x i)
   simp only [scores, val, tr]
   exact sqrt_upper w (C n) (C (n+1)) e n t h card hw hw' ht ht' hh a b
+#print axioms continuous_at
+
+theorem continuous (e : J → ℕ) (C : ℕ → J → ℝ) (check : tableOK e C)
+    (s : ℝ) (hs : 1/2 ≤ s) (hs' : s ≤ 1) (card : Fintype.card I = 99980) :
+    ∃ n : ℕ, ∃ t : ℝ, n ≤ 63 ∧ 0 ≤ t ∧ t ≤ 1 ∧
+    ∀ (x : I → ℝ), (∀ i, x i ≤ 0) → ∀ h : ℝ, 20 ≤ h →
+    let z := max 0 (mix t (∑ j, C n j*scores e x j) (∑ j, C (n+1) j*scores e x j))
+    let r := ∑ i, exp (s*x i)
+    |z/(h+z) - r/(h+r)| ≤ 0.00876 := by
+  have c := coordinate_spec hs hs'
+  exact ⟨cellIndex s, fraction s, c.1, c.2.1, c.2.2.1, continuous_at e C check s hs hs' card⟩
 #print axioms continuous
 end Tail
+end
 
+-- The proof through table_from_checks uses only standard axioms. The
+-- concrete finite computation uses native_decide and trusts compilation.
+namespace TableReplay
+set_option maxRecDepth 4500
+set_option maxHeartbeats 2000000
+open Tail
+
+-- Integer lists store the constant coefficient first.
+def adds : List ℤ → List ℤ → List ℤ
+  | [], q => q
+  | b::p, [] => b::p
+  | b::p, c::q => (b+c)::adds p q
+
+-- Multiply by (a + t), then add carry.
+def affine (a carry : ℤ) : List ℤ → List ℤ
+  | [] => [carry]
+  | x::p => (carry + a*x)::affine a x p
+
+def term (a b : ℤ) : ℕ → List ℤ
+  | 0 => [b]
+  | n+1 => affine a 0 (term a b n)
+
+abbrev Sparse := List (ℤ × ℕ)
+def expandAt (a d : ℤ) : Sparse → List ℤ
+  | [] => []
+  | (b,n)::l => adds (term a (b*d^(128-n)) n) (expandAt a d l)
+def ok (carry : ℤ) : List ℤ → Bool
+  | [] => decide (0 ≤ carry)
+  | b::l => decide (0 ≤ carry) && ok (carry+b) l
+-- On [a/d,(a+1)/d] test every prefix, or require both children.
+def cover (p : Sparse) (a d : ℤ) : ℕ → Bool
+  | 0 => ok 0 (expandAt a d p)
+  | k+1 => ok 0 (expandAt a d p) ||
+      (cover p (2*a) (2*d) k && cover p (2*a+1) (2*d) k)
+
+noncomputable def ev (t : ℝ) (l : List ℤ) := horner t (l.map (fun z => (z:ℝ)))
+noncomputable def val (w : ℝ) : Sparse → ℝ
+  | [] => 0
+  | (b,n)::l => b * w ^ n + val w l
+
+theorem ev_cons (t : ℝ) (b : ℤ) (l : List ℤ) : ev t (b::l) = b + t * ev t l := by
+  simp [ev,horner]
+theorem ev_nil (t : ℝ) : ev t [] = 0 := by simp [ev,horner]
+theorem ev_adds (t : ℝ) (p q : List ℤ) :
+    ev t (adds p q) = ev t p + ev t q := by
+  induction p generalizing q with
+  | nil => simp [adds,ev_nil]
+  | cons b p ih =>
+    cases q with
+    | nil => simp [adds,ev_nil]
+    | cons c q =>
+      simp only [adds,ev_cons,ih,Int.cast_add]
+      ring
+theorem ev_affine (t : ℝ) (a c : ℤ) (p : List ℤ) :
+    ev t (affine a c p) = c + (a+t) * ev t p := by
+  induction p generalizing c with
+  | nil => simp [affine,ev_cons,ev_nil]
+  | cons b p ih =>
+    simp only [affine, ev_cons, ih, Int.cast_add, Int.cast_mul]
+    ring
+theorem ev_term (t : ℝ) (a b : ℤ) (n : ℕ) :
+    ev t (term a b n) = b * ((a:ℝ)+t)^n := by
+  induction n with
+  | zero => simp [term,ev_cons,ev_nil]
+  | succ n ih => rw [term,ev_affine,ih,pow_succ]; push_cast; ring
+
+theorem expand_ok (w : ℝ) (a d : ℤ) (p : Sparse) (deg : ∀ u ∈ p, u.2 ≤ 128) :
+    ev (d*w-a) (expandAt a d p) = (d:ℝ)^128 * val w p := by
+  induction p with
+  | nil => simp [expandAt,val,ev_nil]
+  | cons u l ih =>
+    obtain ⟨b,n⟩ := u
+    have hn : n ≤ 128 := deg _ (List.mem_cons_self ..)
+    rw [expandAt, ev_adds, ev_term, ih (fun u hu => deg u (List.mem_cons_of_mem _ hu)),val]
+    push_cast
+    rw [add_sub_cancel, mul_pow]
+    have hpow : (d:ℝ)^(128-n) * d^n = d^128 := by rw [← pow_add,Nat.sub_add_cancel hn]
+    linear_combination (b:ℝ) * w ^ n * hpow
+
+theorem ok_ev {t : ℝ} (ht : 0 ≤ t) (ht' : t ≤ 1) (p : List ℤ) (b : ℤ)
+    (h : ok b p = true) : 0 ≤ (b:ℝ) + t * ev t p := by
+  induction p generalizing b with
+  | nil =>
+    simp only [ok,decide_eq_true_eq] at h
+    simpa [ev_nil] using (show (0:ℝ) ≤ b by exact_mod_cast h)
+  | cons c l ih =>
+    simp only [ok,Bool.and_eq_true,decide_eq_true_eq] at h
+    rw [ev_cons]
+    have hb : (0:ℝ) ≤ b := by exact_mod_cast h.1
+    have hi := ih (b+c) h.2
+    push_cast at hi
+    linarith [mul_nonneg ht hi, mul_nonneg (sub_nonneg.mpr ht') hb]
+
+theorem cell (p : Sparse) (deg : ∀ u ∈ p, u.2 ≤ 128) (a d : ℤ)
+    (hd : 0 < (d:ℝ)) (w : ℝ) (lo : 0 ≤ d*w-a) (hi : d*w-a ≤ 1)
+    (h : ok 0 (expandAt a d p) = true) : 0 ≤ val w p := by
+  cases hx : expandAt a d p with
+  | nil =>
+    have ht := expand_ok w a d p deg
+    rw [hx, ev_nil] at ht
+    exact nonneg_of_mul_nonneg_right (le_of_eq ht) (pow_pos hd 128)
+  | cons b l =>
+    rw [hx] at h
+    simp only [ok, Bool.and_eq_true,zero_add] at h
+    have hp := ok_ev lo hi l b h.2
+    rw [← ev_cons, ← hx, expand_ok w a d p deg] at hp
+    exact nonneg_of_mul_nonneg_right hp (pow_pos hd 128)
+
+theorem cover_ok (p : Sparse) (deg : ∀ u ∈ p, u.2 ≤ 128) (w : ℝ)
+    (k : ℕ) (a d : ℤ) (hd : 0 < (d:ℝ)) (lo : 0 ≤ d*w-a) (hi : d*w-a ≤ 1)
+    (h : cover p a d k = true) : 0 ≤ val w p := by
+  induction k generalizing a d with
+  | zero => exact cell p deg a d hd w lo hi h
+  | succ k ih =>
+    simp only [cover,Bool.or_eq_true,Bool.and_eq_true] at h
+    rcases h with h|⟨hl,hr⟩
+    · exact cell p deg a d hd w lo hi h
+    rcases le_total (d*w-a) (1/2) with hhalf|hhalf
+    · apply ih (2*a) (2*d) _ _ _ hl <;> push_cast <;> linarith
+    · apply ih (2*a+1) (2*d) _ _ _ hr <;> push_cast <;> linarith
+
+#print axioms cover_ok
+
+-- Section 5 with sigma = -s. Scale by 10000 * 10^8 * 99980.
+def poly (n : ℕ) (s x y z r : ℤ) : Sparse :=
+  [(210*10^8*5 - 57*(|x|+|y|+|z|+|r|),0),
+   ((210-s*10000)*10^8*99980,64+n),
+   ((s*10000*x-57*|x|)*99980,64),
+   ((s*10000*y-57*|y|)*99980,80),
+   ((s*10000*z-57*|z|)*99980,112),
+   ((s*10000*r-57*|r|)*99980,128)]
+
+def check (n : ℕ) (x y z r : ℤ) : Bool :=
+  cover (poly n 1 x y z r) 0 1 9 && cover (poly n (-1) x y z r) 0 1 9
+
+def exps : Fin 4 → ℕ := ![64,80,112,128]
+noncomputable def coeff (x y z r : ℤ) : Fin 4 → ℝ :=
+  ![(x:ℝ)/10^8, (y:ℝ)/10^8, (z:ℝ)/10^8, (r:ℝ)/10^8]
+
+theorem row_ok (n : ℕ) (hn : n ≤ 64) (x y z r : ℤ) (h : check n x y z r = true)
+    (w : ℝ) (hw : 0 < w) (hw' : w ≤ 1) :
+    |(∑ j, coeff x y z r j*w^(exps j))-w^(64+n)| +
+    (∑ j, |coeff x y z r j| * (0.0057*(w^(exps j)+1/99980))) ≤ 0.021*(w^(64+n)+5/99980) := by
+  have H (s : ℤ) (hs : cover (poly n s x y z r) 0 1 9 = true) :
+      0 ≤ val w (poly n s x y z r) := by
+    apply cover_ok _ _ _ _ _ _ _ _ _ hs
+    · simp only [poly,List.mem_cons,List.not_mem_nil,or_false]
+      intro u hu
+      rcases hu with h|h|h|h|h|h <;> subst u <;> simp; omega
+    · norm_num
+    · simpa using hw.le
+    · simpa using hw'
+  rw [check,Bool.and_eq_true] at h
+  have hp := H 1 h.1
+  have hm := H (-1) h.2
+  rw [← le_sub_iff_add_le, abs_le]
+  norm_num [Fin.sum_univ_succ,coeff,exps,abs_div,poly,val,Int.cast_abs] at hp hm ⊢
+  constructor
+  · linear_combination hp / 99980000000000000
+  · linear_combination hm / 99980000000000000
+
+#print axioms row_ok
+
+abbrev Row := ℤ × ℤ × ℤ × ℤ
+-- Rows 64 through 128, in the same order as weights.txt.
+def table : Array Row := #[
+  (100000000, 0, 0, 0),
+  (84387971, 29542464, -36045628, 22148823),
+  (70565160, 54929633, -67008452, 41598218),
+  (58711045, 75019808, -89037895, 55438039),
+  (48575722, 90510490, -103241710, 64324123),
+  (39928525, 102079503, -110811719, 68999656),
+  (32567675, 110320130, -112781767, 70107857),
+  (26315113, 115775222, -110199166, 68329894),
+  (21016135, 118914680, -103953917, 64240997),
+  (16538568, 120137873, -94813891, 58342792),
+  (12767644, 119789744, -83435755, 51063086),
+  (9603140, 118174534, -70432231, 42811699),
+  (6957977, 115554209, -56326732, 33938343),
+  (4756540, 112154931, -41578620, 24753704),
+  (2931037, 108182347, -26628119, 15562916),
+  (1412419, 103865996, -12037987, 6773407),
+  (0, 100000000, 0, 0),
+  (-1106064, 95525250, 13227392, -7689363),
+  (-1849889, 90202290, 28181673, -16648708),
+  (-2405998, 84750656, 42725795, -25260788),
+  (-2813770, 79301553, 56505832, -33257403),
+  (-3100027, 73927784, 69353764, -40514641),
+  (-3285400, 68674054, 81204225, -46989288),
+  (-3387850, 63576530, 92010622, -52652019),
+  (-3421938, 58659597, 101752511, -57491881),
+  (-3400669, 53943677, 110420673, -61506600),
+  (-3334468, 49439417, 118036117, -64716840),
+  (-3232579, 45155133, 124624762, -67147798),
+  (-3102735, 41095787, 130209345, -68819111),
+  (-2951810, 37263838, 134821240, -69758640),
+  (-2785273, 33657951, 138507311, -70006211),
+  (-2607780, 30274703, 141313288, -69599775),
+  (-2423303, 27109447, 143287204, -68579265),
+  (-2235286, 24157689, 144471218, -66979253),
+  (-2046580, 21413189, 144913055, -64839111),
+  (-1859513, 18868587, 144662990, -62200302),
+  (-1675939, 16516324, 143769065, -59101700),
+  (-1497424, 14348479, 142278677, -55581929),
+  (-1325149, 12356571, 140239376, -51679649),
+  (-1160106, 10532369, 137696031, -47431245),
+  (-1003162, 8868084, 134690870, -42871048),
+  (-854779, 7355003, 131268093, -38034938),
+  (-715336, 5984697, 127469151, -32956342),
+  (-584928, 4748446, 123336084, -27669400),
+  (-463443, 3636809, 118914251, -22211265),
+  (-350552, 2640305, 114246191, -16616602),
+  (-244895, 1744495, 109396587, -10938788),
+  (-142446, 922834, 104473679, -5266884),
+  (0, 0, 100000000, 0),
+  (112755, -719975, 94854667, 5791591),
+  (172462, -1170007, 88967201, 12123033),
+  (216848, -1505021, 82837940, 18596353),
+  (250089, -1750371, 76573922, 25121077),
+  (273636, -1917558, 70224372, 31655605),
+  (288436, -2015114, 63824781, 38170621),
+  (295011, -2049005, 57398866, 44646583),
+  (293855, -2024639, 50966422, 51067816),
+  (285403, -1946863, 44544981, 57420591),
+  (270005, -1819838, 38148349, 63694184),
+  (247939, -1647066, 31786698, 69881335),
+  (219455, -1431696, 25468782, 75975913),
+  (184622, -1175635, 19196084, 81978602),
+  (143029, -878148, 12958147, 87900632),
+  (92461, -529330, 6703448, 93789749),
+  (0, 0, 0, 100000000)]
+def atRow (i : ℕ) : Row := table[i]?.getD (0,0,0,0)
+def valid (i : ℕ) : Bool :=
+  let c := atRow i
+  check i c.1 c.2.1 c.2.2.1 c.2.2.2
+noncomputable def concrete (i : ℕ) : Fin 4 → ℝ :=
+  let c := atRow i
+  coeff c.1 c.2.1 c.2.2.1 c.2.2.2
+
+theorem table_from_checks (h : ∀ i : Fin 65, valid i.val = true) : tableOK exps concrete := by
+  intro n hn w hw hw'
+  let c := atRow n
+  exact row_ok n hn c.1 c.2.1 c.2.2.1 c.2.2.2 (h ⟨n,by omega⟩) w hw hw'
+
+#print axioms table_from_checks
+
+-- The only use of native evaluation. See #print axioms below.
+theorem replay : ∀ i : Fin 65, valid i.val = true := by native_decide
+#print axioms replay
+theorem table_verified : tableOK exps concrete := table_from_checks replay
+#print axioms table_verified
+
+open Real
+theorem error_bound {I : Type} [Fintype I]
+    (s : ℝ) (hs : 1/2 ≤ s) (hs' : s ≤ 1) (card : Fintype.card I = 99980) :
+    ∃ n : ℕ, ∃ t : ℝ, n ≤ 63 ∧ 0 ≤ t ∧ t ≤ 1 ∧
+    ∀ (x : I → ℝ), (∀ i, x i ≤ 0) → ∀ h : ℝ, 20 ≤ h →
+    let z := max 0 (mix t (∑ j, concrete n j*scores exps x j)
+                         (∑ j, concrete (n+1) j*scores exps x j))
+    let r := ∑ i, exp (s*x i)
+    |z/(h+z) - r/(h+r)| ≤ 0.00876 :=
+  Tail.continuous exps concrete table_verified s hs hs' card
+#print axioms error_bound
+
+-- This decoder takes only a query, a head sum and four integer codes.
+noncomputable def decode (s h : ℝ) (q : Fin 4 → ℕ) : ℝ :=
+  let v := fun i => ∑ j, concrete i j * restore (q j)
+  let n := cellIndex s
+  let z := max 0 (mix (fraction s) (v n) (v (n+1)))
+  z/(h+z)
+
+noncomputable def codes (x : Fin 99980 → ℝ) (j : Fin 4) :=
+  encode (∑ i, exp (((exps j:ℝ)/128)*x i))
+
+theorem codes_fit (x : Fin 99980 → ℝ) (hx : ∀ i, x i ≤ 0) (j : Fin 4) :
+    codes x j < 65536 := by
+  apply capacity
+  · exact Finset.sum_nonneg fun _ _ => (exp_pos _).le
+  · calc
+      _ ≤ ∑ _i : Fin 99980, (1:ℝ) := by
+        apply Finset.sum_le_sum
+        intro i _
+        exact Real.exp_le_one_iff.mpr (mul_nonpos_of_nonneg_of_nonpos (by positivity) (hx i))
+      _ = 99980 := by simp
+
+-- The two arrays are already centered at the twentieth logit.
+theorem decode_bound (s : ℝ) (hs : 1/2 ≤ s) (hs' : s ≤ 1)
+    (y : Fin 20 → ℝ) (hy : ∀ i, 0 ≤ y i)
+    (x : Fin 99980 → ℝ) (hx : ∀ i, x i ≤ 0) :
+    let h := ∑ i, exp (s*y i)
+    let r := ∑ i, exp (s*x i)
+    |decode s h (codes x) - r/(h+r)| ≤ 0.00876 := by
+  have hh : (20:ℝ) ≤ ∑ i, exp (s*y i) := by
+    calc
+      _ = ∑ _i : Fin 20, (1:ℝ) := by simp
+      _ ≤ _ := Finset.sum_le_sum fun i _ =>
+        Real.one_le_exp_iff.mpr (mul_nonneg (by linarith) (hy i))
+  exact Tail.continuous_at exps concrete table_verified s hs hs'
+    (Fintype.card_fin 99980) x hx _ hh
+
+#print axioms codes_fit
+#print axioms decode_bound
+end TableReplay

@@ -8,7 +8,7 @@
   ],
   footer: context [
     #set text(size: 9pt, fill: rgb("#365469"))
-    Research note  /  v1.0 #h(1fr) #counter(page).display("1")
+    Research note  /  v1.2 #h(1fr) #counter(page).display("1")
   ])
 #set text(font: "Libertinus Serif", size: 11.5pt, lang:"en")
 #set par(justify: true, leading: .71em, spacing: 8.4pt)
@@ -28,7 +28,7 @@ Four samples suffice and three fail for temperature-dependent softmax tail mass]
 #v(4pt)
 #divider
 
-*Abstract.* A teacher scores a fixed training prefix once. Can a student later change the softmax temperature without losing the probability outside the top twenty? We study global power-sum samples including the endpoints, with exact relative head logits and 99,980 tail tokens. Over temperatures from one to two, the minimum number of samples for uniform absolute error 0.01 is four under a specified 16-bit square-root quantizer. Even three exact sums force error above 0.014 for some input, whatever the interior node and decoder. Four rounded sums give error at most 0.00876 by a common linear table followed by clipping and normalization. The same certificate works with four 10-bit logarithmic codes. The lower bound uses integer multiplicities and strictly positive weights. Two exact polynomial checks and partial Lean formalization accompany the proofs.
+*Abstract.* A teacher scores a fixed training prefix once. Can a student later change the softmax temperature without losing the probability outside the top twenty? We study global power-sum samples including the endpoints, with exact relative head logits and 99,980 tail tokens. Over temperatures from one to two, the minimum number of samples for uniform absolute error 0.01 is four under a specified 16-bit square-root quantizer. Even three exact sums force error above 0.014 for some input, whatever the interior node and decoder. Four rounded sums give error at most 0.00876 by a common linear table followed by clipping and normalization. The same certificate works with four 10-bit logarithmic codes. The lower bound uses integer multiplicities and strictly positive weights. Lean checks the square-root bound with compiler-assisted evaluation of the table. Two independent arithmetic checks accompany the proof.
 
 = 1. What a cache must remember
 
@@ -140,6 +140,8 @@ Starting from the unit interval, #raw("verify.py") ends with 952 accepted cells 
 == Independent arithmetic
 #raw("crosscheck.py") instead takes (2) as written, constructs each polynomial afresh and expands it in the Bernstein basis of degree $n$. The monomial $w^i$ has coefficient $binom(r,i)/binom(n,i)$ at index $r>=i$ and zero below, by the binomial theorem. All basis functions are nonnegative. Bisect by repeated adjacent averaging, retaining the left and right edges of the resulting triangle in the corresponding orders. This is midpoint subdivision, equivalently the binomial expansion under the two affine changes of variable. Common positive factors clear denominators. The independent run accepts 386 cells for (2) and four for (4).
 
+The Lean checker applies the prefix test to the original constants in (2). It forms powers of $a+u$ by repeated multiplication and clears denominators with $10^4 dot 10^8 dot 99980$. Its integer sign parameter equals $-sigma$. The script #raw("softcheck.py") compares the embedded integers with #raw("weights.txt") and reconstructs both prefix partitions by binomial expansion. They coincide on all 130 tests, with 952 leaves and maximum depth nine.
+
 The checks include $w=0,1$. Smaller tails can be padded by zeros *in this upper-bound argument* without changing any positive-order sum. Section 2 uses actual positive weights throughout. This distinction matters when a population size is fixed.
 
 
@@ -233,11 +235,13 @@ Thus the full partition sums agree for $p=1,2,4$. At $p=3$, the probabilities ar
 == Verification boundary
 The accompanying #raw("Collision.lean") proves the obstruction with arbitrary real decoders on exact triples, including realization as a list of 99,980 nonpositive relative logits and a common twenty-unit head. The rounded obstruction follows by composition in Lean. Assigning sorted token IDs is explained in the text. The auxiliary menu check covers counts and cross-products.
 
-#raw("Bounds.lean") checks square-root coding, word capacity, table-to-row error propagation, fractional exponents, the chord estimate, clipping, normalization and the total variation identity. The concrete table inequalities are external certificates checked as in Section 5. The Lean theorem takes these inequalities as hypotheses. The ten-bit logarithmic encoder's ratio bound, implementation details and replay are also outside that theorem. No end-to-end kernel check of the entire numerical result is claimed.
+In #raw("Bounds.lean"), #raw("TableReplay.decode_bound") uses the four square-root codes, the exact head sum and $s$. It takes row index $n=min(63,floor(128s-64))$ starting at zero and fraction $128s-64-n$, then clips and normalizes as in Section 4. The theorem bounds the error by $0.00876$ for all allowed relative logits. Each code fits in 16 bits by #raw("codes_fit").
+
+The reduction from (2) to finite checks in #raw("table_from_checks") uses only standard axioms. To establish (2) for the embedded table, #raw("replay") uses #raw("native_decide"). Its additional axiom requires trust in Lean’s compiler, runtime and relevant primitives. The final bound inherits it. The Python checks are independent of this computation. We did not perform an independent kernel replay. The log encoder’s ratio bound, machine rounding and software execution remain outside this Lean result.
 
 == Open boundaries
 The threshold result leaves the minimax error at a given sample count undetermined. Moving the two required endpoints, adapting measurements to a row, or encoding arbitrary features changes the problem. For other population sizes and tolerances, Section 2 supplies a family of potential lower bounds and (2) gives a test for an upper bound. A deployment study would need disjoint corpora and students, storage and computation measured together, and a comparison to fixed or predetermined temperatures and full-head recomputation.
 
 #divider
-#text(size:10pt)[*Reproducibility and disclosure.* All mathematical witnesses, numerical coefficients and verification programs are included in the accompanying local package. Public model outputs are referenced separately. AI assistance was used in the derivation, programming, verification and drafting. The checks are internal. No external peer review is implied.]
+#text(size:10pt)[*Reproducibility and disclosure.* All mathematical witnesses, numerical coefficients and verification programs are included in the accompanying repository. Public model outputs are referenced separately. AI assistance was used in the derivation, programming, verification and drafting. The checks are internal. No external peer review is implied.]
 
