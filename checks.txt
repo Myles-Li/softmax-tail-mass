@@ -1,0 +1,15 @@
+python -B softcheck.py
+Matched 65 rows (260 integers) in Bounds.lean and weights.txt
+verify 130 polynomials, 952 leaves, depth 9
+tableOK 130 polynomials, 952 leaves, depth 9
+Identical partitions: True
+python -B segments.py
+130 signed polynomials, 5939 segments
+largest row (count, exponent) (149, 70)
+python -B compact_check.py
+1016 reachable thresholds bracketed and tested, endpoint codes 0 and 1016
+4096 individual field tests and 3 mixed byte patterns passed
+first boundary probe, exact code 1, floating code 0
+uniform tail at T=1, exact and floating input paths 1be5414000 1be5410000
+absolute error in percentage points (exact decoding) 0.02855637 0.02841116
+two endpoint sums at 129 inverse temperatures passed

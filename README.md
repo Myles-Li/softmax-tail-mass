@@ -8,7 +8,7 @@ A teacher scores a training prefix once. One student uses the scores as they are
 - **Upper bound.** The [decoder](cache.py) and [table](weights.txt) limit error to 0.876 percentage points with four rounded sums, allowing for quantization in exact arithmetic. The original square-root codes take 8 bytes per row. A second logarithmic format uses **5 bytes for the tail alone**. Both exclude the head, IDs, indexing and alignment. Optimal bit cost remains open.
 - **Evidence.** [Paper](paper.pdf) · [Typst source](paper.typ) · [Lean scope](#lean-scope) · [Independent arithmetic](crosscheck.py). The [v1.1 experiments](experiments/README.md) are a separate supplement.
 
-**New in v1.2.** Previously Lean assumed a condition on the coefficient table, which two Python programs checked. [Bounds.lean](Bounds.lean) now checks all 65 rows and proves the bound for an explicit decoder using four 16-bit codes. One finite calculation uses `native_decide` and therefore trusts the Lean compiler and runtime. The five-byte encoding and floating-point implementations are outside this Lean result.
+**New in v1.3.** The [Lean proofs](Bounds.lean) now cover the five-byte encoding through the final probability bound. The same table serves both formats. Version 1.2 used native evaluation for one large computation. The new proof replaces it with a comparison at each end of short intervals, checked by the Lean kernel. The [axiom report](lean-results.txt) lists only standard axioms. A [boundary example](compact_check.py) shows why the real-arithmetic guarantee still needs care in floating point.
 
 ## What happened in student training?
 
@@ -26,6 +26,8 @@ Use Python 3.11 or later with assertions enabled. Run from this directory. These
 python -B verify.py
 python -B crosscheck.py
 python -B softcheck.py
+python -B segments.py
+python -B compact_check.py
 python -B menus.py
 python -B cache.py
 python -B intervals.py
@@ -34,7 +36,11 @@ python -B replay.py
 python -B experiments/report.py
 ```
 
-Expect 952 and 6 prefix-test cells, 386 and 4 Bernstein cells, three menu collisions, two byte lengths, passing interval and boundary checks, and reports on 46 stress rows and 128 synthetic rows. The original checkers use different polynomial expansions and positivity tests. [softcheck.py](softcheck.py) also compares all 260 integers in Lean with [weights.txt](weights.txt) and reconstructs the 130 signed tests for each of two sets of constants. Both partitions have 952 leaves and maximum depth 9. Add `--json` for the complete cell lists. No solver is needed. See [v1.0 sample output](results.txt). The last command separately audits the [saved v1.1 measurements](experiments/measurements.json), including validation choices and prompt-level statistics. For independent GPT-2 checks and optional GPU replay see [reproduction instructions](experiments/README.md#reproduction). SHA256SUMS lists the other files. On Unix run `sha256sum -c SHA256SUMS` with unmodified line endings.
+- [verify.py](verify.py) and [crosscheck.py](crosscheck.py) use separate arithmetic and positivity tests. Expect 952 and 6 prefix-test cells, then 386 and 4 Bernstein cells. [softcheck.py](softcheck.py) checks all 260 integers against the embedded table and reproduces the prefix partitions for two sets of constants. Use `--json` for the full lists.
+- [segments.py](segments.py) regenerates the 5,939 intervals in the Lean proof. The largest pair of lists uses 149 intervals at exponent 70. [compact_check.py](compact_check.py) tests both sides of all 1,016 reachable thresholds, field order, pack and restore, and endpoint sums. All these checks are offline.
+- The remaining checks include three menu collisions, two byte lengths, interval and rounding checks, 46 stress rows, 128 synthetic rows and a separate audit of [saved measurements](experiments/measurements.json). See the [original outputs](results.txt) and [v1.3 checks](checks.txt). The [experiment instructions](experiments/README.md#reproduction) cover independent GPT-2 checks and optional GPU replay.
+
+SHA256SUMS lists the other files. On Unix run `sha256sum -c SHA256SUMS` with unmodified line endings.
 
 ## Use
 
@@ -54,6 +60,20 @@ for compact in (False, True):
 
 The default path uses ordinary floating point. The four uint16 values are little endian. Compact values use four consecutive unsigned 10-bit fields with the first field above (T=2) in the least significant bits, then little-endian byte order. The compact base is 1.0114. The decoder takes **inverse** temperature. The table has 65 rows, each divided by 100000000, and is shared across positions. Use the two nearest bracketing rows for the query and clip after combining the restored values. `guarded` can constrain a preferred probability using the same certificate.
 
+**When one code matters.** Use `encode_exact_sums` for four supplied rational sums. It accepts a binary float as the rational number it represents. On CPython 3.13.7 on Windows x64, the ordinary logarithm-based encoder returned 0 at the input below, just above the threshold for code 1. This is a discrepancy in a field. It does not show a violation of the probability tolerance. Floating results may vary by platform.
+
+```python
+from cache import encode_exact_sums, exact_decode
+from fractions import Fraction as Q
+
+r = Q(6553029368291227, 2**60)
+data = encode_exact_sums([r] * 4, compact=True)
+assert len(data) == 5 and int.from_bytes(data, "little") % 1024 == 1
+print(float(exact_decode(20, data, Q(3, 4))))
+```
+
+These four identical inputs exercise the field format alone. For a realizable case, [compact_check.py](compact_check.py) takes twenty zero head logits and 99,980 equal tail logits, each 8 times the natural logarithm of 4584488349663390213 / 2⁶⁵. We computed the four sums as rational powers. The exact codes were (283, 121, 4, 1), unchanged if those sums were first rounded to binary64. The floating encoder on those same binary64 inputs gave (283, 121, 4, 0). Using exact decoding at T=1, the errors were 0.02856 and 0.02841 percentage points, respectively. In this case the changed code even reduced the error slightly. Exact encoding cannot reverse earlier arithmetic errors.
+
 Use [intervals.py](intervals.py) to audit rational inputs, with nonnegative tail gaps measured **below** the twentieth score. It returns a code only when interval endpoints agree and raises on unresolved boundaries. `certified_read` uses rational arithmetic and a probability enclosure. It raises if the width exceeds 0.000001. The theoretical format rounds exact half steps upward. Binary64, approximate sums, reordered tokens and rounded head logits need their own error accounting.
 
 ## Replay details
@@ -67,13 +87,18 @@ python -B replay.py --real
 python -B audit.py --real
 ```
 
-No data download is needed to verify the theorem. The [optional design script](design.py) reproduces the search with NumPy 2.3.2 and SciPy 1.16.2 (CPython 3.13.7). Run `python -B design.py` to print candidates. Solver changes can alter coefficients. For a replacement table, update both copies and rerun the arithmetic checks and Lean proofs. Neither the search nor the training positions are an input to the proof once the table is fixed.
+No data download is needed to verify the theorem. The [optional design script](design.py) reproduces the search with NumPy 2.3.2 and SciPy 1.16.2 (CPython 3.13.7). Run `python -B design.py` to print candidates. Solver changes can alter coefficients. For a replacement table, update both copies, regenerate the endpoint lists with `python -B segments.py --print` and rerun all checks. The generator uses binary search as a heuristic. A failed search alone proves no impossibility. Neither the search nor the training positions are an input to the proof once the table is fixed.
 
 ## Lean scope
 
 > *I need someone to Lean on*
 
-Start with `TableReplay.decode_bound` at the end of [Bounds.lean](Bounds.lean). Given the twenty nonnegative and 99,980 nonpositive logits relative to rank twenty, it bounds the error for every inverse temperature in [1/2, 1]. The reader takes only the query, the head sum and four integers. The left row is `min(63, floor(128*s - 64))` with zero-based indices. At s = 1 the fraction is 1, so the last row is used. `TableReplay.codes_fit` proves that each integer fits in 16 bits.
+[Bounds.lean](Bounds.lean) contains two explicit decoder theorems. Both assume twenty nonnegative head logits and 99,980 nonpositive tail logits relative to rank twenty. The reader uses only the query, head sum and stored fields. Both results cover every inverse temperature `s` in [1/2, 1], including the last cell at `s = 1`.
+
+| Format | Capacity and restoration | Uniform error theorem |
+|---|---|---|
+| 4 × 16-bit square-root codes | `Tail.quant`, `TableReplay.codes_fit` | `TableReplay.decode_bound` |
+| 4 × 10-bit logarithmic codes in five bytes | `Compact.threshold`, `Compact.ratio`, `Compact.roundtrip`, `Compact.recovered` | `Compact.decode_bound` |
 
 In an existing built Mathlib checkout at commit `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`, with Lean 4.36.0, use the following commands with the source paths resolved relative to your checkout. No project-specific Lean modules are required.
 
@@ -87,18 +112,18 @@ Equivalently, export the built checkout's LEAN_PATH and run `lean -j1` on each f
 **What the checks rely on**
 
 - [Collision.lean](Collision.lean) proves `Tail.exact_obstruction` and `Tail.rounded_obstruction` for every third location and decoder, with a common head sum of twenty and lists of 99,980 nonpositive relative logits. The paper explains sorting and token IDs. `Tail.menu` checks integer identities for a separate menu of temperatures 1, 2 and 4.
-- [Bounds.lean](Bounds.lean) proves the generic error propagation in `Tail.continuous_at`, assuming `Tail.tableOK`. In `TableReplay`, the theorems `cover_ok`, `row_ok` and `table_from_checks` reduce the required inequalities to finite integer checks. These results, the lower bound and `codes_fit` use only the standard axioms `propext`, `Classical.choice` and `Quot.sound` or a subset of them.
-- `TableReplay.replay` runs those checks on the embedded table with `native_decide`. This introduces one additional [native evaluation axiom](https://lean-lang.org/doc/reference/latest/Axioms/), shown by `#print axioms`. It propagates to `table_verified`, `error_bound` and `decode_bound`. The compiler, runtime and relevant primitive implementations must be trusted for this calculation. We did not perform an independent kernel replay. No Python results are imported into Lean.
-- The logarithmic encoder has a separate argument in §3 and integer comparisons in [verify.py](verify.py). `Tail.compact_noise` assumes the ratio bounds. Program execution, byte packing, hardware rounding, and the experiments are outside these proofs.
+- `TableReplay.chain_ok` proves coverage using tangents for positive coefficients and chords for negative ones. The degree stays at most 128. `row_ok` handles both signs, and `table_from_checks` reduces the shared condition to all 65 rows. The interval lists are untrusted witnesses. Each row uses `decide +kernel`. The result `table_verified` supplies the table condition to both decoders. Section 11 of the paper derives the test.
+- `Compact.tie` treats exact half steps. `Compact.sharp` and `Compact.last` show the largest reachable code is 1016. `Compact.roundtrip` covers all four-tuples of ten-bit integers, including the seven unused values in each field. The bytes have type `Fin 5 → Fin 256`. The ten comparisons of `Compact.locate` implement the same half-step rule by binary search. `Compact.store_eq` proves equality of the five bytes and `Compact.search_bound` gives the bound directly for this version. `Compact.probe` checks the exact code of the rational example above.
+- `#print axioms` gives only `propext`, `Classical.choice` and `Quot.sound` or a subset for all listed results. This removes the native evaluation axiom of [v1.2](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.2). No separate independent kernel was run. The Python programs, machine arithmetic, mapping of token IDs and training experiments remain outside these proofs.
 
 ## Rebuild the paper
 
 With Python package typst 0.15.2 (the embedded PDF creator reports 0.15.1), from this directory run
 
 ```sh
-python -B -c "import typst; typst.compile('paper.typ',output='rebuilt.pdf',ignore_system_fonts=True,timestamp=1797692400)"
+python -B -c "import typst; typst.compile('paper.typ',output='rebuilt.pdf',ignore_system_fonts=True,timestamp=1797865200)"
 ```
 
 ## License and attribution
 
-The original Python and Lean sources, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The original paper text, typesetting source and rendered paper, both READMEs and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cite the [paper and proofs at v1.2](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.2) or the [experimental supplement at v1.1](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.1) by title, version and source URL. Retain notices and indicate changes. See also [prompt attribution and external inputs](experiments/README.md#sources-and-scope-of-reuse). Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays, training text or third-party source code is included. The PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.
+The original Python and Lean sources, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The original paper text, typesetting source and rendered paper, both READMEs and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cite the paper and proofs by title and version (v1.3) with the [project URL](https://github.com/Myles-Li/softmax-tail-mass), or cite the [experimental supplement at v1.1](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.1) by title, version and source URL. Retain notices and indicate changes. See also [prompt attribution and external inputs](experiments/README.md#sources-and-scope-of-reuse). Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays, training text or third-party source code is included. The PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.

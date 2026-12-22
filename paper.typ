@@ -8,7 +8,7 @@
   ],
   footer: context [
     #set text(size: 9pt, fill: rgb("#365469"))
-    Research note  /  v1.2 #h(1fr) #counter(page).display("1")
+    Research note  /  v1.3 #h(1fr) #counter(page).display("1")
   ])
 #set text(font: "Libertinus Serif", size: 11.5pt, lang:"en")
 #set par(justify: true, leading: .71em, spacing: 8.4pt)
@@ -28,7 +28,7 @@ Four samples suffice and three fail for temperature-dependent softmax tail mass]
 #v(4pt)
 #divider
 
-*Abstract.* A teacher scores a fixed training prefix once. Can a student later change the softmax temperature without losing the probability outside the top twenty? We study global power-sum samples including the endpoints, with exact relative head logits and 99,980 tail tokens. Over temperatures from one to two, the minimum number of samples for uniform absolute error 0.01 is four under a specified 16-bit square-root quantizer. Even three exact sums force error above 0.014 for some input, whatever the interior node and decoder. Four rounded sums give error at most 0.00876 by a common linear table followed by clipping and normalization. The same certificate works with four 10-bit logarithmic codes. The lower bound uses integer multiplicities and strictly positive weights. Lean checks the square-root bound with compiler-assisted evaluation of the table. Two independent arithmetic checks accompany the proof.
+*Abstract.* A teacher scores a fixed training prefix once. Can a student later change the softmax temperature without losing the probability outside the top twenty? We study global power-sum samples including the endpoints, with exact relative head logits and 99,980 tail tokens. Over temperatures from one to two, the minimum number of samples for uniform absolute error 0.01 is four under a specified 16-bit square-root quantizer. Even three exact sums force error above 0.014 for some input, whatever the interior node and decoder. Four rounded sums give error at most 0.00876 by a common linear table followed by clipping and normalization. The same certificate works with four 10-bit logarithmic codes. The lower bound uses integer multiplicities and strictly positive weights. A tangent and chord construction lets the Lean kernel check the table. The formal bounds cover both encoders in real arithmetic.
 
 = 1. What a cache must remember
 
@@ -84,7 +84,9 @@ $ abs(v_j-r_j)<=sqrt(r_j)/200 + 1/160000 <= beta (r_j+1), $
 using $2 sqrt(r)<=r+1$. The preimage for integer $q$ is bounded in square-root coordinates by $max(0,(2q-1)/400)$ inclusive and $(2q+1)/400$ exclusive, intersected with the domain.
 
 == A five-byte alternative
-Let $b=1.0114$. Round $log_b (1+r_j)$ to the nearest integer, with ties upward, and restore $b^(q_j)-1$. Since $b^1023 >= 99981$ by integer powering, ten bits suffice. The ratio $(v_j+1)/(r_j+1)$ lies between $1/sqrt(b)$ and $sqrt(b)<=1+beta$, proving (1). Pack four consecutive 10-bit fields, least significant first. This saves three bytes per row relative to the four original fields. No change to the decoder table is necessary. In contrast, three exact samples already fail irrespective of the bits used to encode them.
+Set $b=5057/5000$ and $q=floor(log_b (1+r)+1/2)$. Restore $v=b^q-1$. The half-open cell $q-1/2 <= log_b (1+r) < q+1/2$ assigns ties to the larger code. Hence $(v+1)/(r+1)$ lies between $1/sqrt(b)$ and $sqrt(b) <= 1+beta$, proving (1). For every integer $m>=1$ the exact test is
+$ m <= q quad <==> quad b^(2m-1) <= (1+r)^2. $
+Integer powers give $b^2031 <= 99981^2 < b^2033$. Thus the maximum code is 1016, attained for $r=99980$. Pack the four codes as successive base-1024 digits, first sample least significant. The result is below $1024^4=256^5$. Five little-endian bytes recover all four codes, saving three tail bytes per row.
 
 == Why approximate a single token?
 A uniform absolute approximation to each term could cost $N$ times its error in the sum. A strictly relative approximation at every positive weight would need to resolve an exponent even as the weight tends to zero. We allocate an absolute allowance of order $1/N$ per term in addition to a relative allowance. Both add up to a useful probability bound.
@@ -140,10 +142,7 @@ Starting from the unit interval, #raw("verify.py") ends with 952 accepted cells 
 == Independent arithmetic
 #raw("crosscheck.py") instead takes (2) as written, constructs each polynomial afresh and expands it in the Bernstein basis of degree $n$. The monomial $w^i$ has coefficient $binom(r,i)/binom(n,i)$ at index $r>=i$ and zero below, by the binomial theorem. All basis functions are nonnegative. Bisect by repeated adjacent averaging, retaining the left and right edges of the resulting triangle in the corresponding orders. This is midpoint subdivision, equivalently the binomial expansion under the two affine changes of variable. Common positive factors clear denominators. The independent run accepts 386 cells for (2) and four for (4).
 
-The Lean checker applies the prefix test to the original constants in (2). It forms powers of $a+u$ by repeated multiplication and clears denominators with $10^4 dot 10^8 dot 99980$. Its integer sign parameter equals $-sigma$. The script #raw("softcheck.py") compares the embedded integers with #raw("weights.txt") and reconstructs both prefix partitions by binomial expansion. They coincide on all 130 tests, with 952 leaves and maximum depth nine.
-
-The checks include $w=0,1$. Smaller tails can be padded by zeros *in this upper-bound argument* without changing any positive-order sum. Section 2 uses actual positive weights throughout. This distinction matters when a population size is fixed.
-
+The prefix and Bernstein checks include $w=0,1$. For the upper bound we may pad shorter tails by zeros without changing a positive-order sum. The lower bound uses actual positive weights.
 
 #pagebreak()
 = 6. How far the guarantee travels
@@ -173,6 +172,8 @@ $ max(0,1-x/2^m) <= exp(-x/2^m) <= 1/(1+x/2^m). $
 These inequalities follow from $exp(y)>=1+y$. Round outward on a binary grid and square $m$ times with outward rounding. At write time use gaps divided by eight and raise the results to powers $4,5,7,8$. Add the intervals with multiplicities. Accept a node only when both bounds have the same code. The integer tests square the nonnegative rounding thresholds, including the equality case. The implementation increases precision and reports failure if it cannot certify the prescribed cell.
 
 At read time compute $U$ exactly and bound the scaled head and tail separately using the largest head logit. The probability increases with the tail and decreases with the head mass. Return the midpoint only when its enclosing interval has width at most $10^(-6)$. This costs at most another $5 times 10^(-7)$ in probability. The fallback is designed for auditing, with no claim about throughput. For a relative head logit error at most $delta$ at fixed IDs, reference scale and tail codes, $H$ changes by a factor between $exp(-s delta)$ and $exp(s delta)$. The logistic derivative is at most $1/4$, so the additional scalar error is at most $s delta/4$. This does not cover head reordering, shifted tail measurements or the full head distribution.
+
+*A rounding diagnostic.* For $r=6553029368291227/2^60$, the exact test in Section 3 gives code 1. On our binary64 run the logarithm-based encoder returned 0. This is a code discrepancy, with no implication that the probability tolerance failed. For supplied rational sums, #raw("encode_exact_sums") uses the exact comparisons. It cannot correct errors already present in the sums.
 
 == What is paid once and what is paid again?
 A fixed temperature, even a different one known in advance per row, needs one sum and two bytes in the original format. If only this query is needed, saving its probability directly is simpler still. The four-field formats add six or three bytes per position, respectively 6 or 3 GB per billion positions per write or full read. These figures exclude IDs, head values, alignment and indexing. If the twentieth score is known, one exponential per tail item at scale $1/8$ and five multiplications produce the required powers. One still pays for reductions, top selection and possibly a second read. The shared table uses 1,040 bytes as signed 32-bit integers. Decoding requires head normalization, four field restorations and a small linear combination. The compact format adds packing and powers or a lookup table.
@@ -235,9 +236,7 @@ Thus the full partition sums agree for $p=1,2,4$. At $p=3$, the probabilities ar
 == Verification boundary
 The accompanying #raw("Collision.lean") proves the obstruction with arbitrary real decoders on exact triples, including realization as a list of 99,980 nonpositive relative logits and a common twenty-unit head. The rounded obstruction follows by composition in Lean. Assigning sorted token IDs is explained in the text. The auxiliary menu check covers counts and cross-products.
 
-In #raw("Bounds.lean"), #raw("TableReplay.decode_bound") uses the four square-root codes, the exact head sum and $s$. It takes row index $n=min(63,floor(128s-64))$ starting at zero and fraction $128s-64-n$, then clips and normalizes as in Section 4. The theorem bounds the error by $0.00876$ for all allowed relative logits. Each code fits in 16 bits by #raw("codes_fit").
-
-The reduction from (2) to finite checks in #raw("table_from_checks") uses only standard axioms. To establish (2) for the embedded table, #raw("replay") uses #raw("native_decide"). Its additional axiom requires trust in Lean’s compiler, runtime and relevant primitives. The final bound inherits it. The Python checks are independent of this computation. We did not perform an independent kernel replay. The log encoder’s ratio bound, machine rounding and software execution remain outside this Lean result.
+In #raw("Bounds.lean"), #raw("TableReplay.decode_bound") and #raw("Compact.decode_bound") give error at most $0.00876$ for the square-root and logarithmic formats. Both take the exact head sum and $s$, with row index $n=min(63,floor(128s-64))$ starting at zero and fraction $128s-64-n$. At $s=1$ they use the final row. The compact reader receives five bytes. Section 11 describes the kernel checks. The bounds concern exact arithmetic. Software execution, hardware rounding and the empirical comparisons are outside these proofs.
 
 == Open boundaries
 The threshold result leaves the minimax error at a given sample count undetermined. Moving the two required endpoints, adapting measurements to a row, or encoding arbitrary features changes the problem. For other population sizes and tolerances, Section 2 supplies a family of potential lower bounds and (2) gives a test for an upper bound. A deployment study would need disjoint corpora and students, storage and computation measured together, and a comparison to fixed or predetermined temperatures and full-head recomputation.
@@ -245,3 +244,31 @@ The threshold result leaves the minimax error at a given sample count undetermin
 #divider
 #text(size:10pt)[*Reproducibility and disclosure.* All mathematical witnesses, numerical coefficients and verification programs are included in the accompanying repository. Public model outputs are referenced separately. AI assistance was used in the derivation, programming, verification and drafting. The checks are internal. No external peer review is implied.]
 
+#pagebreak()
+= 11. A sparse certificate for kernel checking
+
+Version 1.2 used a native computation to verify the finite part of (2), adding a compiler trust assumption. The prefix test in Section 5 has few cells but expands high powers into dense coefficient lists. For version 1.3 we use more cells and keep the six terms sparse. Each cell requires just two signed integer comparisons after checking the order of its endpoints.
+
+== One line below each signed term
+
+For either sign in Section 5 use (2) with its original constants. Put $D=65536$ and $X=D w$. Multiply $F(X/D)$ by $10^4 dot 10^8 dot 99980 dot D^128$. Each term becomes $c D^(128-j) X^j$, where $c$ is an integer and $0<=j<=128$. Keep equal powers as separate terms when the query coincides with a sample.
+
+Consider a cell $[a,b]$ in the $X$ coordinate with integer endpoints $0<=a<b<=D$. Let $m=floor((a+b)/2)$. For a nonnegative coefficient replace $X^j$ by its tangent at $m$,
+$ L_j (X)=m^j+j m^(j-1)(X-m), quad j>=1, quad L_0 (X)=1. $
+For a negative coefficient replace $X^j$ by the chord joining its endpoint values. The tangent lies below the power and the chord above it by standard convexity inequalities (see #link("https://web.stanford.edu/~boyd/cvxbook/")[Boyd and Vandenberghe, _Convex Optimization_, Chapter 3]). After multiplication by the signed coefficient, both replacements give lower bounds. The sum of the replacements is affine. If it is nonnegative at $a$ and $b$, the original polynomial is nonnegative throughout the cell. At either endpoint the chord equals the power, so no division is needed.
+
+#result[*Why the tangent inequality holds.* At degree one there is equality. For $j>=1$, the difference $X^(j+1)-L_(j+1) (X)$ equals
+$ X (X^j-L_j (X)) + j m^(j-1)(X-m)^2. $
+Induction gives nonnegativity. To obtain the chord inequality at $X$, take the tangent at $X$ and average its two endpoint inequalities with the weights representing $X$.]
+
+== From integer comparisons to a query
+
+#raw("segments.py") proposes successive right endpoints by binary search. The proof only needs strictly increasing endpoints from 0 to $D$ and both comparisons on every cell. A row with either list incomplete fails. The 130 lists use 5,939 cells in total. The largest pair, at exponent 70, uses 149. These counts refer to this construction and carry no optimality claim.
+
+Lean checks each row by kernel reduction with #raw("decide +kernel"). The lists are embedded in the proof. The argument through #raw("table_verified") depends on no Python output or native evaluation axiom. For the five-byte format the exact threshold, ratio, capacity and byte round trip feed the same bound (3).
+
+== Ten comparisons in place of a logarithm
+
+Given a rational sum, exact comparison requires only rational arithmetic. Start with the half-open integer range $[0,1024)$ and test its midpoint $m$ using Section 3. Keep the upper half on success and the lower half otherwise. The test is equivalent to $q>=m$, including equality. Each step preserves membership and halves the range. After ten tests the only remaining code is $q$. The theorem #raw("Compact.store_eq") identifies the resulting bytes with the logarithmic definition. Thus #raw("Compact.search_bound") gives the same error guarantee.
+
+The final decoder theorems use only the standard Lean axioms listed in #raw("lean-results.txt"). We did not run a second, independent proof kernel.

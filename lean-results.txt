@@ -22,20 +22,30 @@ Bounds.lean
 'Tail.positive_poly' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Tail.continuous_at' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Tail.continuous' depends on axioms: [propext, Classical.choice, Quot.sound]
-'TableReplay.cover_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TableReplay.tangent' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TableReplay.segment_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TableReplay.chain_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TableReplay.row_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TableReplay.table_from_checks' depends on axioms: [propext, Classical.choice, Quot.sound]
-'TableReplay.replay' depends on axioms: [propext, replay._native.native_decide.ax_1_1]
-'TableReplay.table_verified' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- replay._native.native_decide.ax_1_1]
-'TableReplay.error_bound' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- replay._native.native_decide.ax_1_1]
+'TableReplay.replay' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TableReplay.table_verified' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TableReplay.error_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TableReplay.codes_fit' depends on axioms: [propext, Classical.choice, Quot.sound]
-'TableReplay.decode_bound' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- replay._native.native_decide.ax_1_1]
+'TableReplay.decode_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.sharp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.last' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.probe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.range' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.capacity' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.threshold' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.tie' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.ratio' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.roundtrip' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.fields_fit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.recovered' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.bound_from_table' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.decode_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.locate_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.search_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.store_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Compact.search_bound' depends on axioms: [propext, Classical.choice, Quot.sound]

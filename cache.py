@@ -37,8 +37,22 @@ def encode_interval(lo,hi,compact=False):
             return a
         v*=160000
         return (isqrt(v.numerator//v.denominator)+1)//2
-    a,b=code(lo),code(hi)
-    return a if a==b else None
+    a=code(lo)
+    return a if lo==hi or a==code(hi) else None
+
+def encode_exact_sums(r, compact=False):
+    """Encode four supplied rational sums exactly, including half steps.
+
+    A float input denotes its exact binary rational value. This cannot
+    undo errors accumulated while computing a sum from model logits.
+    """
+    if len(r) != 4:
+        raise ValueError("expected four sums")
+    q = [encode_interval(x, x, compact) for x in r]
+    if compact:
+        return sum(x << (10*j) for j, x in enumerate(q)).to_bytes(5, "little")
+    return pack("<4H", *q)
+
 
 def restore(data,exact=False):
     if len(data)==5:
