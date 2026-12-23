@@ -6,9 +6,11 @@ A teacher scores a training prefix once. One student uses the scores as they are
 
 - **Lower bound.** [Two finite rows](Collision.lean) can give identical readings at all three chosen temperatures while differing elsewhere by more than 2.8 percentage points. Even a nonlinear decoder must miss one answer by over 1.4 points.
 - **Upper bound.** The [decoder](cache.py) and [table](weights.txt) limit error to 0.876 percentage points with four rounded sums, allowing for quantization in exact arithmetic. The original square-root codes take 8 bytes per row. A second logarithmic format uses **5 bytes for the tail alone**. Both exclude the head, IDs, indexing and alignment. Optimal bit cost remains open.
-- **Evidence.** [Paper](paper.pdf) · [Typst source](paper.typ) · [Lean scope](#lean-scope) · [Independent arithmetic](crosscheck.py). The [v1.1 experiments](experiments/README.md) are a separate supplement.
+- **Evidence.** [Paper](paper.pdf) · [LaTeX source](paper.tex) · [Build instructions](BUILD.md) · [Lean scope](#lean-scope) · [Independent arithmetic](crosscheck.py). The [v1.1 experiments](experiments/README.md) are a separate supplement.
 
-**New in v1.3.** The [Lean proofs](Bounds.lean) now cover the five-byte encoding through the final probability bound. The same table serves both formats. Version 1.2 used native evaluation for one large computation. The new proof replaces it with a comparison at each end of short intervals, checked by the Lean kernel. The [axiom report](lean-results.txt) lists only standard axioms. A [boundary example](compact_check.py) shows why the real-arithmetic guarantee still needs care in floating point.
+**Version 1.4** gives the paper a new layout with the official JMLR preprint style. The mathematics, numerical results, proof files and experiments are unchanged from [v1.3](https://github.com/Myles-Li/softmax-tail-mass/releases/tag/v1.3). This is an independent preprint.
+
+**Version 1.3** extended the [Lean proofs](Bounds.lean) to cover the five-byte encoding through the final probability bound. The same table serves both formats. Version 1.2 used native evaluation for one large computation. The v1.3 proof replaces it with a comparison at each end of short intervals, checked by the Lean kernel. The [axiom report](lean-results.txt) lists only standard axioms. A [boundary example](compact_check.py) shows why the real-arithmetic guarantee still needs care in floating point.
 
 ## What happened in student training?
 
@@ -118,12 +120,16 @@ Equivalently, export the built checkout's LEAN_PATH and run `lean -j1` on each f
 
 ## Rebuild the paper
 
-With Python package typst 0.15.2 (the embedded PDF creator reports 0.15.1), from this directory run
+Use [paper.tex](paper.tex) for the current [13-page PDF](paper.pdf). With Python 3.11+ and Tectonic on PATH, run these commands from the repository root.
 
 ```sh
-python -B -c "import typst; typst.compile('paper.typ',output='rebuilt.pdf',ignore_system_fonts=True,timestamp=1797865200)"
+python -m pip install -r requirements.txt
+python -B build.py --fetch-style --output rebuilt.pdf
+python -B check_pdf.py rebuilt.pdf
 ```
+
+The first build needs the external style and TeX resources. [Build notes](BUILD.md) give the pinned style URL and checksum, offline steps and PDF checks. These tools are optional for the mathematical checks. We retain [paper.typ](paper.typ) to preserve earlier links. It builds the [v1.3 PDF](https://github.com/Myles-Li/softmax-tail-mass/releases/download/v1.3/softmax-tail-mass-v1.3.pdf) using the [archived instructions](https://github.com/Myles-Li/softmax-tail-mass/blob/v1.3/README.md#rebuild-the-paper).
 
 ## License and attribution
 
-The original Python and Lean sources, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The original paper text, typesetting source and rendered paper, both READMEs and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cite the paper and proofs by title and version (v1.3) with the [project URL](https://github.com/Myles-Li/softmax-tail-mass), or cite the [experimental supplement at v1.1](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.1) by title, version and source URL. Retain notices and indicate changes. See also [prompt attribution and external inputs](experiments/README.md#sources-and-scope-of-reuse). Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays, training text or third-party source code is included. The PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.
+The original research code in Python and Lean, runnable snippets, and coefficient table are covered by [MIT](LICENSE-MIT). Preserve the notice and license when distributing copies or substantial portions. The preprint build and PDF checking scripts and the underlying LaTeX starter carry their own [MIT notice](STYLE-LICENSE). The original paper text, typesetting source and rendered paper, the READMEs, build notes and output descriptions are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cite the paper and proofs by title and version (v1.4) with the [project URL](https://github.com/Myles-Li/softmax-tail-mass), or cite the [experimental supplement at v1.1](https://github.com/Myles-Li/softmax-tail-mass/tree/v1.1) by title, version and source URL. Retain notices and indicate changes. See also [prompt attribution and external inputs](experiments/README.md#sources-and-scope-of-reuse). Checksums and numerical facts identify the version. Third-party publications, fonts, dependencies, data and linked projects remain subject to their own terms. No model, raw logit arrays or training text are included. The official JMLR style is an external dependency, excluded from this distribution. The current PDF embeds subsets of [Latin Modern](https://ctan.org/pkg/lm) and [Computer Modern](https://ctan.org/pkg/cm). The archived v1.3 PDF embeds subsets of Libertinus Serif, New Computer Modern Math Book and DejaVu Sans Mono. Their original notices and licenses appear in the [Typst asset notices](https://github.com/typst/typst-assets/blob/main/NOTICE). AI assistance contributed to research, code, formalization and writing. No external validation is implied.

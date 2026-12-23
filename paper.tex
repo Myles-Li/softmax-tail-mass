@@ -1,0 +1,393 @@
+% Independent preprint. Typesetting revision v1.4 of the v1.3 manuscript.
+\documentclass[twoside,11pt]{article}
+\usepackage[preprint]{jmlr2e}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\hypersetup{pdftitle={Four samples suffice and three fail for temperature-dependent softmax tail mass},pdfauthor={}}
+\ShortHeadings{Temperature-Dependent Softmax Tail Mass}{}
+\firstpageno{1}
+\raggedbottom
+\setlength{\emergencystretch}{1.5em}
+
+\begin{document}
+\title{Four samples suffice and three fail for temperature-dependent softmax tail mass}
+\author{}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+A teacher scores a fixed training prefix once. Can a student later change the softmax temperature without losing the probability outside the top twenty? We study global power-sum samples including the endpoints, with exact relative head logits and 99,980 tail tokens. Over temperatures from one to two, the minimum number of samples for uniform absolute error 0.01 is four under a specified 16-bit square-root quantizer. Even three exact sums force error above 0.014 for some input, whatever the interior node and decoder. Four rounded sums give error at most 0.00876 by a common linear table followed by clipping and normalization. The same certificate works with four 10-bit logarithmic codes. The lower bound uses integer multiplicities and strictly positive weights. A tangent and chord construction lets the Lean kernel check the table. The formal bounds cover both encoders in real arithmetic.
+\end{abstract}
+\begin{keywords}
+knowledge distillation, softmax, optimal recovery, power sums, quantization
+\end{keywords}
+
+\section{What a cache must remember}\label{sec:cache}
+
+Heating a softmax preserves the ranking. It also makes many individually unlikely tokens more important in aggregate. One weight of size $a$ and a hundred weights of size $a/100$ have the same sum, yet the latter have ten times the sum of square roots. Saving the missing probability at one temperature loses this distinction. Several fixed normalizers are already used in offline distillation \href{https://github.com/eullm/eullm/pull/427}{by EULLM}. We ask how many measurements suffice when the next temperature is chosen after writing the cache.
+
+Order 100,000 finite logits $z_i$ by decreasing value, breaking ties by token ID. Put $x_i=\exp(z_i-z_{20})$, $s=1/T\in[1/2,1]$, $K=20$, $N=99980$. The first twenty IDs and relative logits are known exactly. Define
+\[
+  H(s)=\sum_{i\le K}x_i^s\ge20,\qquad R(s)=\sum_{i>K}x_i^s,\qquad P(s)=\frac{R(s)}{H(s)+R(s)}.
+\]
+Each tail weight lies in $(0,1]$. Choose $m$ distinct global nodes in this inverse-temperature interval including both endpoints. Per row, the only tail information is
+\[
+  q_j=\left\lfloor 200\sqrt{R(s_j)}+\frac12\right\rfloor,\qquad v_j=\left(\frac{q_j}{200}\right)^2.
+\]
+The encoder rounds halves upward. No absolute normalization, extra token or adaptive node is supplied. In particular the reader cannot query the teacher. The guarantee concerns all rows and all queries, including queries selected in response to the codes.
+
+\begin{theorem}\label{thm:main}
+The least $m$ for worst absolute error at most $0.01$ is \textbf{four}. The inverse temperatures $1/2,5/8,7/8,1$ suffice. With at most three nodes even an arbitrary function of the exact samples and head fails at tolerance $0.014$.
+\end{theorem}
+
+The distinction between sample count and bit cost matters. A different quantizer achieves the same upper bound in five bytes. The result does not establish an optimal bit budget.
+
+\section{A collision for every interior node}\label{sec:collision}
+
+For a fixed observation and query, the compatible probabilities have minimax radius equal to half their diameter. The midpoint of the infimum and supremum attains this radius even for a half-open quantization cell. Any two attainable probabilities separated by more than twice the target tolerance therefore exclude every decoder. We make the samples agree before rounding.
+
+\subsection{An integer construction for arbitrary nodes}
+Let $t_j>0$ be any finite list of sample locations. Choose integers $a_j\ge 1$, and set $g_j(s)=a_j^{1-s/t_j}$. At query $s$, write $E$ and $O$ for the sums of products over even and odd subsets of the indices, including the empty product in $E$. Thus
+\[
+  E-O=\prod_j(1-g_j(s)),\qquad E+O=\prod_j(1+g_j(s)).
+\]
+A product for subset $S$ is realized by $\prod_{j\in S}a_j$ copies of the single weight $\prod_{j\in S}a_j^{-1/t_j}$. Let $d=10^{-20s}$, take a positive integer $M$ and a nonnegative integer $p$, and form
+\[
+  A=M(E+dO)+pd,\qquad B=M(O+dE)+pd.
+\]
+Multiplication by $d$ scales those weights by $10^{-20}$. Both tails now have exactly $M\prod_j(1+a_j)+p$ terms. All weights are positive and at most one. At each $t_j$ a factor vanishes and $A=B$. Use twenty unit head weights with the first twenty IDs, and take logarithms for the logits. The tie at one is legal. A common sufficiently small shrinkage of both tails also removes this tie while preserving collisions and any strict gap.
+
+\subsection{Two choices cover the continuum}
+Take nodes $(1/2,t,1)$, and write $(x,y,z)=(g_1(s),g_2(s),g_3(s))$ locally. Use the following parameters. The last column names the larger tail sum.
+\begin{center}
+\begin{tabular*}{.91\linewidth}{@{\extracolsep{\fill}}ccccccc@{}}
+\toprule
+$t$ & $(a_1,a_2,a_3)$ & $M$ & $p$ & $s$ & $x$ & Larger \\
+\midrule
+$t\ge 7/10$ & (32, 45, 64) & 1 & 1310 & $3/5$ & $1/2$ & $A$ \\
+$t\le 7/10$ & (16, 32, 32) & 5 & 7415 & $7/8$ & $1/8$ & $B$ \\
+\bottomrule
+\end{tabular*}
+\end{center}
+In the first row $1.72\le 45^{1/7}\le y\le 45^{2/5}\le 5$ and $5.27\le z=64^{2/5}\le5.28$. In the second $0<y\le32^{-1/4}<0.43$ and $1.54\le z=32^{1/8}\le1.55$. These are integer comparisons after powering. Both counts equal $N$, and $0<d\le10^{-9}=D$.
+
+For the two bounds $z_-,z_+$ in each row, put
+\[
+  L(y)=20+pD+\frac{M}{2}(1+D)(1+x)(1+y)(1+z_+).
+\]
+The absolute probability gap is $20|A-B|/((20+A)(20+B))$, whose denominator is at most $L(y)^2$. At both ends of each stated $y$ interval (allow zero for this check),
+\[
+  20M(1-D)(1-x)|1-y|(z_--1)-0.028L(y)^2>0.
+\]
+This is a concave quadratic on each interval, so the endpoint checks suffice. The exact inequalities are in \texttt{crosscheck.py}. Thus the gap exceeds 0.028 throughout. Dropping the third measurement cannot help. This argument also defeats any deterministic postprocessing of the same exact samples.
+
+\section{A single noise budget for two formats}\label{sec:noise}
+
+Write $r_j=R(s_j)$ at the four nodes of Theorem~\ref{thm:main}. We will only require
+\begin{equation}\label{eq:noise}
+  |v_j-r_j|\le\beta(r_j+1),\qquad \beta=0.0057.
+\end{equation}
+This choice allows for large absolute errors when a moment is large. Near zero the additive term protects against vanishing codes. In the specified format $q_j<65536$ since $\sqrt{N}<317$. The normalized square-root error is at most $1/400$. Hence
+\[
+  |v_j-r_j|\le\frac{\sqrt{r_j}}{200}+\frac{1}{160000}\le\beta(r_j+1),
+\]
+using $2\sqrt{r}\le r+1$. The preimage for integer $q$ is bounded in square-root coordinates by $\max(0,(2q-1)/400)$ inclusive and $(2q+1)/400$ exclusive, intersected with the domain.
+
+\subsection{A five-byte alternative}
+Set $b=5057/5000$ and $q=\lfloor\log_b(1+r)+1/2\rfloor$. Restore $v=b^q-1$. The half-open cell $q-1/2\le\log_b(1+r)<q+1/2$ assigns ties to the larger code. Hence $(v+1)/(r+1)$ lies between $1/\sqrt{b}$ and $\sqrt b\le1+\beta$, proving \eqref{eq:noise}. For every integer $m\ge 1$ the exact test is
+\[
+  m\le q\quad\Longleftrightarrow\quad b^{2m-1}\le(1+r)^2.
+\]
+Integer powers give $b^{2031}\le99981^2<b^{2033}$. Thus the maximum code is 1016, attained for $r=99980$. Pack the four codes as successive base-1024 digits, first sample least significant. The result is below $1024^4=256^5$. Five little-endian bytes recover all four codes, saving three tail bytes per row.
+
+\subsection{Why approximate a single token?}
+A uniform absolute approximation to each term could cost $N$ times its error in the sum. A strictly relative approximation at every positive weight would need to resolve an exponent even as the weight tends to zero. We allocate an absolute allowance of order $1/N$ per term in addition to a relative allowance. Both add up to a useful probability bound.
+
+Let $w=x^{1/128}$ for a single tail weight $x$, let $J=(64,80,112,128)$, and write $j$ for an element of $J$. A row $c_k$ of the shared table corresponds to query $k/128$ for each integer $64\le k\le 128$. It has four signed rational entries, stored as integers divided by $10^8$. For instance $c_{96}=10^{-8}(-2423303,27109447,143287204,-68579265)$. The certificate proves
+\begin{equation}\label{eq:certificate}
+  \left|\sum_{j\in J}c_{kj}w^j-w^k\right|+\beta\sum_{j\in J}|c_{kj}|\left(w^j+\frac1N\right)\le0.021\left(w^k+\frac5N\right).
+\end{equation}
+This inequality holds for every $w\in[0,1]$. Absolute values on the coefficients account for the worst joint sign pattern of rounding errors. Sum over all tail tokens, then apply \eqref{eq:noise} and the triangle inequality. If $Y_k=\sum_i w_i^k$ over the tail and $V_k=\sum_{j\in J}c_{kj}v_j$, then
+\begin{equation}\label{eq:nodes}
+  |V_k-Y_k|\le0.021(Y_k+5).
+\end{equation}
+This reduction applies to other noise models by changing the second term on the left of \eqref{eq:certificate}. Section~\ref{sec:certificates} proves \eqref{eq:certificate} by exact integer computation. Section~\ref{sec:temperature} shows why these 65 pairs of checks control a continuum without requiring a denser row cache.
+
+\section{From the table to every temperature}\label{sec:temperature}
+
+Write $128s=k+t$ with integer $64\le k\le 127$ and $0\le t\le 1$, using $k=127$ at $s=1$. Put $C=(1-t)Y_k+tY_{k+1}$ and $V=(1-t)V_k+tV_{k+1}$. The decoder clips only after interpolating and returns
+\[
+  \widehat P=\frac{\max(0,V)}{H(s)+\max(0,V)}.
+\]
+This takes two rows of global coefficients, four restored sums and the head. The two endpoint rows of each interpolation cell are fixed before seeing any teacher outputs.
+
+\subsection{A uniform chord estimate}
+For $0<w\le 1$, the weighted geometric mean $w^t$ lies between the weighted harmonic and arithmetic means of $1,w$. Subtracting the harmonic mean from the arithmetic mean gives
+\[
+  0\le 1-t+tw-w^t\le\frac{t(1-t)(1-w)^2}{(1-t)w+t}\le\frac{(1-w)^2}{4w}.
+\]
+We use the bound
+\begin{equation}\label{eq:chord}
+  w^{63}(1-w)^2\le0.018\left(w^{65}+\frac1{20000}\right).
+\end{equation}
+Here is a short analytic check. Substitute $r=1/w-1$. The desired inequality becomes $r^2\le0.018+0.0000009(1+r)^{65}$. It is immediate for $0\le r\le 0.13$. Otherwise the tangent to $(1+r)^{32}$ at $r=0.15$ gives
+\[
+  (1+r)^{32}\ge1.15^{32}+32\cdot1.15^{31}(r-0.15)\ge2400r-278\ge0.
+\]
+Now $0.018+0.0000009(2400r-278)^2-r^2$ has positive leading coefficient and negative discriminant. This proves \eqref{eq:chord}, also true at zero. Multiplying the mean bound by $w^k$ and using \eqref{eq:chord}, $w^{k+1}\le w^{k+t}$ and $1/20000\le 5/N$ yields
+\[
+  0\le C-R(s)\le0.0045(R(s)+5).
+\]
+By convex combination in \eqref{eq:nodes}, $|V-C|\le0.021(C+5)$. Thus, writing $R=R(s)$, $H=H(s)$ and $U=\max(0,V)$, we have
+\begin{equation}\label{eq:interpolation}
+  |U-R|\le|V-R|\le\alpha(R+5),\qquad\alpha=0.0255945.
+\end{equation}
+
+\subsection{Normalization finishes the proof}
+The square $(R-H/2)^2$ and $H\ge 20$ give $3H(R+5)\le (H+R)^2$. Also $H+U\ge(1-\alpha)(H+R)$. Consequently
+\[
+  |\widehat P-P|=\frac{H|U-R|}{(H+R)(H+U)}\le\frac{\alpha}{3(1-\alpha)}<0.00876.
+\]
+Together with \eqref{eq:certificate} this proves the upper bound. The proof permits large head logits and arbitrarily negative finite tail logits. With known conditional head shares $u_i=x_i^s/H$, the 21-class probabilities are $((1-P)u_i,P)$. Changing only $P$ gives total variation exactly $|\widehat P-P|$, by summing the head changes. No individual missing token is recovered.
+
+\section{Reproducible certificates}\label{sec:certificates}
+
+\subsection{Finite proof of the table inequalities}
+The supplementary file \texttt{weights.txt} is part of the construction. It has 65 consecutive rows starting at $k=64$, each in the order $J$. The four sampled rows are coordinate vectors after division by $10^8$. The other rows were suggested by a small linear program minimizing the ratio of the left side of \eqref{eq:certificate} to $3(w^k+5/N)$, using $-\ln x$ from 0 through 48 in steps of 0.1 and positive and negative parts of the coefficients. Neither optimality of the fit nor floating-point solver output is assumed.
+
+For each row and sign $\sigma\in\{-1,1\}$, form the rational polynomial
+\[
+  F(w)=0.021\left(w^k+\frac5N\right)-\sigma\left(\sum_j c_{kj}w^j-w^k\right)-\beta\sum_j|c_{kj}|\left(w^j+\frac1N\right).
+\]
+Both signs must be nonnegative. In the first verification, replace $5/N$ by $1/20000$ and $1/N$ in the noise term by $1/99000$, strengthening the inequality. Clear denominators with the positive multiplier $10^6\cdot10^8\cdot1980000$.
+
+\noindent\textbf{Prefix test.} On a dyadic cell $[a/d,(a+1)/d]$ expand the scaled polynomial at $w=(a+u)/d$ and multiply by $d^n$, with $n$ its degree bound. Write $b_i$ for the integer coefficients and $S_i=\sum_{j=0}^i b_j$. If all $S_i\ge 0$, the polynomial on the cell is nonnegative since
+\[
+  \sum_{i=0}^n b_i u^i=(1-u)\sum_{i=0}^{n-1} S_i u^i+S_nu^n.
+\]
+Otherwise check both halves. A depth limit aborts with an error, never success.
+
+Starting from the unit interval, \texttt{verify.py} ends with 952 accepted cells over the 130 tests. For example the coefficient of $u^j$ contributed by the term $f_i w^i$ is $f_i\binom{i}{j}a^{i-j}d^{n-i}$. Thus all operations are integer additions and multiplications with known exponents. A separate invocation verifies \eqref{eq:chord} in six cells.
+
+\subsection{Independent arithmetic}
+\texttt{crosscheck.py} instead takes \eqref{eq:certificate} as written, constructs each polynomial afresh and expands it in the Bernstein basis of degree $n$. The monomial $w^i$ has coefficient $\binom{r}{i}/\binom{n}{i}$ at index $r\ge i$ and zero below, by the binomial theorem. All basis functions are nonnegative. Bisect by repeated adjacent averaging, retaining the left and right edges of the resulting triangle in the corresponding orders. This is midpoint subdivision, equivalently the binomial expansion under the two affine changes of variable. Common positive factors clear denominators. The independent run accepts 386 cells for \eqref{eq:certificate} and four for \eqref{eq:chord}.
+
+The prefix and Bernstein checks include $w=0,1$. For the upper bound we may pad shorter tails by zeros without changing a positive-order sum. The lower bound uses actual positive weights.
+
+\section{How far the guarantee travels}\label{sec:extensions}
+
+\textbf{Population and temperature.} With the same head size, Theorem~\ref{thm:main} holds for any tail count from 98,670 to 99,980. In Section~\ref{sec:collision} the larger unpadded count is 98,670. Decreasing common padding keeps the difference fixed and reduces the two denominators. For the upper bound one may append zeros as in Section~\ref{sec:certificates}. More generally that bound needs only at most 99,980 tail entries and $H\ge 20$. Replacing the interval by $[a,2a]$ in inverse temperature for any $a>0$ scales all nodes by $2a$ by the bijection $x\mapsto x^{2a}$. For these cases with the matching lower bound, four samples are optimal for every tolerance from 0.00876 to 0.014 inclusive.
+
+\textbf{Additional tokens.} For $N=99980$, if supervision singles out a true next token outside the top twenty, one may reserve one of the common padding entries for it. Its score and identity then agree in both rows. Removing its weight from the reported tail and adding it to the known group only increases the probability gap, since the two full denominators stay fixed. The upper bound applies to the smaller unknown tail. More generally, a normalization constant at a new temperature can supply another measurement and changes the lower-bound model.
+
+\subsection{Using a preferred interpolator safely}
+For a query let $l=\max(0,(U-5\alpha)/(1+\alpha))$ and $u=(U+5\alpha)/(1-\alpha)$. By \eqref{eq:interpolation}, $l\le R\le u$. Write $f(r)=r/(H+r)$ and $\eta=0.00876$. Every $r\in[l,u]$ satisfies the premise of the normalization bound with this same $U$. Thus the interval
+\[
+  [f(u)-\eta,f(l)+\eta]\cap[0,1]
+\]
+contains $f(U)$. Projecting \textbf{any} proposed probability onto it preserves the guarantee, with no extra per-row measurement. This lets an implementation use a simple interpolator on typical inputs and limit its errors on exceptional ones. It adds computation and need not improve empirical error.
+
+\pagebreak[4]
+\subsection{A two-level failure of log-cubic interpolation}
+Use twenty unit head weights and a tail of four ones and 99,976 copies of $(7/40)^8$. At query $s=3/4$ the true tail sum is $4+99976(7/40)^6$, and $P<0.256$. Write $A,B,C,D$ for the four sums in order. Cubic interpolation of $\ln R$ in inverse temperature has coefficients $(-1,4,4,-1)/6$ here. Its restored estimate $Z$ satisfies
+\[
+  Z^6=\frac{B^4 C^4}{AD}>\left(\frac{15}{2}\right)^6.
+\]
+The inequality holds both with the exact sums and after square-root coding, whose integers are $(1978,904,424,404)$. Direct rational comparisons appear in \texttt{crosscheck.py}. Hence either prediction exceeds $15/55$ and misses the truth by over 0.016. The obstruction concerns this particular interpolation rule. Section~\ref{sec:collision} is the separate decoder-independent result.
+
+\section{Implementation and cost}\label{sec:cost}
+
+\subsection{Precise inputs and finite arithmetic}
+The theorem uses real logits and exact head information. Table entries are rational, so exact decoding for rational $s,H$ is immediate with rational arithmetic. A stable floating implementation subtracts the highest scaled head logit from both groups before dividing. This avoids exponent overflow but gives no exact rounding guarantee at cell boundaries.
+
+The optional reference path in \texttt{intervals.py} accepts rational relative logits and rational queries. To enclose $\exp(-x)$ for $x\ge 0$, start with
+\[
+  \max(0,1-x/2^m)\le\exp(-x/2^m)\le\frac1{1+x/2^m}.
+\]
+These inequalities follow from $\exp(y)\ge1+y$. Round outward on a binary grid and square $m$ times with outward rounding. At write time use gaps divided by eight and raise the results to powers $4,5,7,8$. Add the intervals with multiplicities. Accept a node only when both bounds have the same code. The integer tests square the nonnegative rounding thresholds, including the equality case. The implementation increases precision and reports failure if it cannot certify the prescribed cell.
+
+At read time compute $U$ exactly and bound the scaled head and tail separately using the largest head logit. The probability increases with the tail and decreases with the head mass. Return the midpoint only when its enclosing interval has width at most $10^{-6}$. This costs at most another $5\times10^{-7}$ in probability. The fallback is designed for auditing, with no claim about throughput. For a relative head logit error at most $\delta$ at fixed IDs, reference scale and tail codes, $H$ changes by a factor between $\exp(-s\delta)$ and $\exp(s\delta)$. The logistic derivative is at most $1/4$, so the additional scalar error is at most $s\delta/4$. This does not cover head reordering, shifted tail measurements or the full head distribution.
+
+\textbf{A rounding diagnostic.} For $r=6553029368291227/2^{60}$, the exact test in Section~\ref{sec:noise} gives code 1. On our binary64 run the logarithm-based encoder returned 0. This is a code discrepancy, with no implication that the probability tolerance failed. For supplied rational sums, \texttt{encode\_exact\_sums} uses the exact comparisons. It cannot correct errors already present in the sums.
+
+\pagebreak[4]
+\subsection{What is paid once and what is paid again?}
+A fixed temperature, even a different one known in advance per row, needs one sum and two bytes in the original format. If only this query is needed, saving its probability directly is simpler still. The four-field formats add six or three bytes per position, respectively 6 or 3 GB per billion positions per write or full read. These figures exclude IDs, head values, alignment and indexing. If the twentieth score is known, one exponential per tail item at scale $1/8$ and five multiplications produce the required powers. One still pays for reductions, top selection and possibly a second read. The shared table uses 1,040 bytes as signed 32-bit integers. Decoding requires head normalization, four field restorations and a small linear combination. The compact format adds packing and powers or a lookup table.
+
+For $B$ passes, write $W$ for additional preprocessing and writing cost, $D$ for per-pass extra reads and decoding, $F$ for the cost of an avoided teacher pass. Against one initial pass and $B-1$ repeats, reuse pays only if $W+B D<(B-1)F$, under additive accounting. Hidden-state storage plus an output-head multiplication is another baseline. Selective recomputation adds the frequency-weighted fallback cost. A student's own logits and normalization may dominate in all cases. No timing advantage follows from the sample count.
+
+\section{Numerical checks}\label{sec:checks}
+
+Table~\ref{tab:errors} compares scalar errors in percentage points at 129 inverse temperatures. These include all table knots and their midpoints, giving the grid
+\[
+  128/256,129/256,\ldots,1.
+\]
+ Each row uses its own exact-in-model relative head. The replay uses binary64 arithmetic, including for the reference sums. The inputs are 46 deliberately difficult rows, 128 additional synthetic rows (seed 896351) and 16 consecutive GPT-2 positions. The last group uses the first 16 full 50,257-way logit rows from the \href{https://huggingface.co/datasets/karpathy/llmc-starter-pack/tree/3f334304c1d7897581792d5e982ed7f86b69f468}{public llm.c 124M debug state}, read by byte range. We retain the smaller vocabulary as-is. These positions are correlated. Neither they nor the additional synthetic rows were used to fit the table. The guarded variant was added after the initial replay.
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+\textbf{Rule} & \textbf{Stress} & \textbf{Synthetic} & \textbf{GPT-2} & \textbf{GPT-2 p95} \\
+\midrule
+Single preplanned query & 0.0360 & 0.0341 & 0.0210 & 0.0113 \\
+Linear in $R$ & 23.1544 & 15.0030 & 7.3939 & 5.7219 \\
+Linear in $\ln R$ & 7.0537 & 2.2673 & 2.2036 & 1.7335 \\
+Cubic in $\ln R$ & 1.7899 & 0.2312 & 0.1246 & 0.0651 \\
+Cubic in stored $P$ & 4.0466 & 5.8894 & 3.3829 & 1.9051 \\
+Cubic in $\ln(1+R)$ & 1.8527 & 0.8316 & 0.1152 & 0.0670 \\
+\addlinespace
+Table, four 16-bit fields & 0.4030 & 0.3044 & 0.1329 & 0.0463 \\
+Table, four 10-bit fields & 0.5126 & 0.3313 & 0.1517 & 0.1245 \\
+Guarded log cubic, 16-bit & 0.5581 & 0.2312 & 0.1246 & 0.0651 \\
+\bottomrule
+\end{tabular*}
+\caption{Absolute tail-probability errors in percentage points. Columns two through four report the largest absolute error. The last is the nearest-rank 95th percentile across the 2,064 GPT-2 row-query pairs. All methods except the preplanned oracle use the same four locations. The guard uses the original eight bytes. Results are descriptive.}
+\label{tab:errors}
+\end{table}
+
+Linear and log-cubic rules use the original square-root fields, flooring sums at $1/160000$ before taking logs. The probability and $\ln(1+R)$ baselines instead use four uniformly spaced 16-bit codes in their respective value ranges, with cubic interpolation in $s$ and clipping as needed. The oracle gets the requested temperature at write time for each test. It cannot answer all the queries from the same two bytes. A genuinely fixed target requires no interpolation at all.
+
+Log cubic is competitive on the real sample. Its largest error there is below the table's, although its 95th percentile is higher. The stress set includes the two-level counterexample found during development. Log cubic exceeds one percentage point on 37 stress queries. The guarded rule removes these violations. Its worst stress error is larger than the table's. The program prints the worst row, query, reference and prediction for every rule. For zero-based rows 4 and 6, which give the two table maxima on GPT-2, \texttt{audit.py} checks both encodings against outward-rounded enclosures at the four nodes and bounds the reference probability at the observed maximizing query. These data do not show an improvement in student loss, calibration, task accuracy or training time.
+
+\section{Relation to prior work}\label{sec:prior}
+
+\subsection{Teacher supervision}
+\citet[Section~3.2]{anshumann} studied a single residual category and reported a gap to full supervision. \citet{peng} found limited benefit from adaptive temperature in their pretraining experiments. \citet[Section~2]{flouro} discuss why truncated probabilities cannot simply be powered. \citet{nie} treat identified sets for censored top-$K$ data and highlight perturbations as a limitation. \emph{The Gradient That Top-k Distillation Never Computes} \citep{khan} analyzes the effect of truncation on supervision. Our estimated scalar concerns only the mass of the omitted set.
+
+\href{https://github.com/eullm/eullm/blob/49bcc3b2f533beaaf5980d5fe2ecb7ec7037fd9f/docs/adr-001-offline-distillation.md}{EULLM ADR-001, part 4}, and \href{https://github.com/eullm/eullm/pull/427}{PR 427} already specify three full-vocabulary fp32 log normalizers for $T=1,2,4$, together with top logits. Given exact absolute head logits and $\log Z_T=\ln\sum_i\exp(z_i/T)$, one computes the tail fraction as $1-\sum_{i\le K}\exp(z_i/T-\log Z_T)$. These twelve bytes answer a different menu. Section~\ref{sec:scope} checks what that ideal menu leaves unresolved. \href{https://github.com/marin-community/marin/pull/11727}{Marin draft 11727} separately includes the actual token and restricts cached temperature. \href{https://github.com/AI-Hypercomputer/maxtext/pull/4056}{MaxText PR 4056} addresses normalization within the selected support.
+
+The public description and \href{https://acceptodds.com/papers/iclr2027-54569}{author responses} for \href{https://openreview.net/forum?id=WwkitMBhxH}{Training-Sufficient Supervision, ICLR 2027 submission 54569} describe Theorem 1 as a dimension result for fixed linear caches preserving a gradient field for fixed targets. Our measurements allow nonlinear rounding and changing targets, with scalar approximation loss. We could not verify the complete revised manuscript. No claim about all its results or about acceptance is intended.
+
+\pagebreak[4]
+\subsection{Power sums and optimal recovery}
+Normalizing $\sqrt{x_i}$ by $R(1/2)$ on the tail yields probabilities whose power sums of order $2s$ determine $R(s)$ given this scale. \citet{harremoes} studies the joint range of R\'enyi entropies. For finite equal-weight coordinates, \citet*[Theorem~2.4]{acevedo} describe Vandermonde boundaries for integer exponents and credit \citet{ursell} for real exponents. We rely on their historical account. Here the scale itself may be rounded, the weights are capped, and the observation points are design variables.
+
+With arbitrary positive measures instead, \citet[Lemma~2.1]{dette} give extremal principal representations under Chebyshev-system assumptions for exact moments. The duality between moment matching and approximation is standard, for example \citet[Section~2.2]{wu}. \citet{brown} study extrapolation of completely monotone functions with interval data. Our construction uses a finite integer realization for each possible interior node, and \eqref{eq:certificate} pays for rounding before summing and normalizing. Neither the parity expansion nor approximation duality by itself is the contribution.
+
+\section{Additional checks and scope}\label{sec:scope}
+
+\subsection{A fixed menu outside the design interval}
+Consider the three temperatures $1,2,4$ from Section~\ref{sec:prior}. Let the head consist of twenty unit weights. For $j=0,\ldots,4$ take weights $(255/(256\cdot4^j))^4$ with counts four times the respective entries of
+\[
+  (1,277,5460,21568,16384).
+\]
+Give the even levels to one tail and the odd levels to the other. Add 12,600 copies of $2^{-64}$ to each. Both lengths are 99,980. At $s=p/4$ the difference of sums equals
+\[
+  4\left(\frac{255}{256}\right)^p r^{-4}(r-1)(r-4)(r-16)(r-256),\qquad r=4^p.
+\]
+Thus the full partition sums agree for $p=1,2,4$. At $p=3$, the probabilities are approximately 0.315700 and 0.465750. Their gap is strictly above 0.15 by integer arithmetic. This tests exact values at the stated menu, with a common head and a common logit origin. It does not evaluate software, finite-precision leaks, real model quality or other temperature choices. In particular $T=4$ is outside Theorem~\ref{thm:main}.
+
+\pagebreak[4]
+\subsection{Verification boundary}
+The accompanying \texttt{Collision.lean} proves the obstruction with arbitrary real decoders on exact triples, including realization as a list of 99,980 nonpositive relative logits and a common twenty-unit head. The rounded obstruction follows by composition in Lean. Assigning sorted token IDs is explained in the text. The auxiliary menu check covers counts and cross-products.
+
+In \texttt{Bounds.lean}, \texttt{TableReplay.decode\_bound} and \texttt{Compact.decode\_bound} give error at most $0.00876$ for the square-root and logarithmic formats. Both take the exact head sum and $s$, with row index $n=\min(63,\lfloor128s-64\rfloor)$ starting at zero and fraction $128s-64-n$. At $s=1$ they use the final row. The compact reader receives five bytes. Section~\ref{sec:kernel} describes the kernel checks. The bounds concern exact arithmetic. Software execution, hardware rounding and the empirical comparisons are outside these proofs.
+
+\subsection{Open boundaries}
+The threshold result leaves the minimax error at a given sample count undetermined. Moving the two required endpoints, adapting measurements to a row, or encoding arbitrary features changes the problem. For other population sizes and tolerances, Section~\ref{sec:collision} supplies a family of potential lower bounds and \eqref{eq:certificate} gives a test for an upper bound. A deployment study would need disjoint corpora and students, storage and computation measured together, and a comparison to fixed or predetermined temperatures and full-head recomputation.
+
+\noindent\textbf{Reproducibility and disclosure.} All mathematical witnesses, numerical coefficients and verification programs are included in the accompanying repository. Public model outputs are referenced separately. AI assistance was used in the derivation, programming, verification and drafting. The checks are internal. No external peer review is implied.
+
+\section{A sparse certificate for kernel checking}\label{sec:kernel}
+
+Version 1.2 used a native computation to verify the finite part of \eqref{eq:certificate}, adding a compiler trust assumption. The prefix test in Section~\ref{sec:certificates} has few cells but expands high powers into dense coefficient lists. The certificate introduced in version 1.3 uses more cells and keeps the six terms sparse. Each cell requires just two signed integer comparisons after checking the order of its endpoints.
+
+\subsection{One line below each signed term}
+
+For either sign in Section~\ref{sec:certificates} use \eqref{eq:certificate} with its original constants. Put $D=65536$ and $X=D w$. Multiply $F(X/D)$ by $10^4\cdot10^8\cdot99980\cdot D^{128}$. Each term becomes $c D^{128-j}X^j$, where $c$ is an integer and $0\le j\le 128$. Keep equal powers as separate terms when the query coincides with a sample.
+
+Consider a cell $[a,b]$ in the $X$ coordinate with integer endpoints $0\le a<b\le D$. Let $m=\lfloor(a+b)/2\rfloor$. For a nonnegative coefficient replace $X^j$ by its tangent at $m$,
+\[
+  L_j(X)=m^j+jm^{j-1}(X-m),\quad j\ge1,\qquad L_0(X)=1.
+\]
+For a negative coefficient replace $X^j$ by the chord joining its endpoint values. The tangent lies below the power and the chord above it by standard convexity inequalities (see \citealp[Chapter~3]{boyd}). After multiplication by the signed coefficient, both replacements give lower bounds. The sum of the replacements is affine. If it is nonnegative at $a$ and $b$, the original polynomial is nonnegative throughout the cell. At either endpoint the chord equals the power, so no division is needed.
+
+\begin{samepage}
+\noindent\textbf{Why the tangent inequality holds.}
+At degree one there is equality. For $j\ge 1$, the difference $X^{j+1}-L_{j+1}(X)$ equals
+\[
+  X\bigl(X^j-L_j(X)\bigr)+jm^{j-1}(X-m)^2.
+\]
+Induction gives nonnegativity. To obtain the chord inequality at $X$, take the tangent at $X$ and average its two endpoint inequalities with the weights representing $X$.\hfill\BlackBox
+\end{samepage}
+
+\subsection{From integer comparisons to a query}
+
+\texttt{segments.py} proposes successive right endpoints by binary search. The proof only needs strictly increasing endpoints from 0 to $D$ and both comparisons on every cell. A row with either list incomplete fails. The 130 lists use 5,939 cells in total. The largest pair, at exponent 70, uses 149. These counts refer to this construction and carry no optimality claim.
+
+Lean checks each row by kernel reduction with \texttt{decide +kernel}. The lists are embedded in the proof. The argument through \texttt{table\_verified} depends on no Python output or native evaluation axiom. For the five-byte format the exact threshold, ratio, capacity and byte round trip feed the same bound \eqref{eq:nodes}.
+
+\subsection{Ten comparisons in place of a logarithm}
+
+Given a rational sum, exact comparison requires only rational arithmetic. Start with the half-open integer range $[0,1024)$ and test its midpoint $m$ using Section~\ref{sec:noise}. Keep the upper half on success and the lower half otherwise. The test is equivalent to $q\ge m$, including equality. Each step preserves membership and halves the range. After ten tests the only remaining code is $q$. The theorem \texttt{Compact.store\_eq} identifies the resulting bytes with the logarithmic definition. Thus \texttt{Compact.search\_bound} gives the same error guarantee.
+
+As shown in \texttt{lean-results.txt}, the final decoder theorems use only standard Lean axioms. We did not run a second, independent proof kernel.
+
+\clearpage
+
+\begin{thebibliography}{12}
+
+\bibitem[Acevedo et~al.(2025)Acevedo, Blekherman, Debus, and Riener]{acevedo}
+Jose Acevedo, Grigoriy Blekherman, Sebastian Debus, and Cordian Riener.
+\href{https://doi.org/10.1007/s10208-025-09718-6}{The wonderful geometry of the Vandermonde map}.
+\emph{Foundations of Computational Mathematics}, published online in 2025.
+
+\bibitem[Anshumann et~al.(2025)Anshumann, Zaidi, Kedia, Ahn, Kwon, Lee, Lee, and Lee]{anshumann}
+Anshumann, Mohd Abbas Zaidi, Akhil Kedia, Jinwoo Ahn, Taehwak Kwon,
+Kangwook Lee, Haejun Lee, and Joohyung Lee.
+\href{https://aclanthology.org/2025.acl-long.885/}{Sparse logit sampling: Accelerating knowledge distillation in LLMs}.
+In \emph{Proceedings of ACL}, pages 18085--18108, 2025.
+
+\bibitem[Boyd and Vandenberghe(2004)]{boyd}
+Stephen Boyd and Lieven Vandenberghe.
+\href{https://web.stanford.edu/~boyd/cvxbook/}{\emph{Convex Optimization}}.
+Cambridge University Press, 2004.
+
+\bibitem[Brown and Grabovsky(2024)]{brown}
+Henry J. Brown and Yury Grabovsky.
+\href{https://arxiv.org/abs/2401.15178}{On feasibility of extrapolation of completely monotone functions}.
+arXiv:2401.15178, 2024.
+
+\bibitem[Dette and Schorning(2013)]{dette}
+Holger Dette and Kirsten Schorning.
+\href{https://arxiv.org/abs/1306.4872}{Complete classes of designs for nonlinear regression models and principal representations of moment spaces}.
+arXiv:1306.4872, 2013.
+
+\bibitem[Flouro and Chadwick(2026)]{flouro}
+Aaron R. Flouro and Shawn P. Chadwick.
+\href{https://arxiv.org/abs/2601.03195}{Sparse knowledge distillation: A mathematical framework for probability-domain temperature scaling and multi-stage compression}.
+arXiv:2601.03195, 2026.
+
+\bibitem[Harremo\"es(2009)]{harremoes}
+Peter Harremo\"es.
+\href{https://arxiv.org/abs/0904.2477}{Joint range of R\'enyi entropies}.
+arXiv:0904.2477, 2009.
+
+\bibitem[Khanbayov and Kurban(2026)]{khan}
+Rasul Khanbayov and Hasan Kurban.
+\href{https://arxiv.org/abs/2610.15589}{The gradient that top-k distillation never computes}.
+arXiv:2610.15589, 2026.
+
+\bibitem[Nie et~al.(2026)Nie, Zhu, Wu, Luo, Zheng, and Jang]{nie}
+Wenhua Nie, ZiCheng Zhu, Jianan Wu, Binhan Luo, Haoran Zheng, and Jyh-Shing Roger Jang.
+\href{https://arxiv.org/abs/2605.10407}{Identified-set geometry of distributional model extraction under top-$K$ censored API access}.
+arXiv:2605.10407, 2026.
+
+\bibitem[Peng et~al.(2025)Peng, Lv, Bai, Yao, Zhang, Hou, and Li]{peng}
+Hao Peng, Xin Lv, Yushi Bai, Zijun Yao, Jiajie Zhang, Lei Hou, and Juanzi Li.
+\href{https://aclanthology.org/2025.acl-long.181/}{Pre-training distillation for large language models: A design space exploration}.
+In \emph{Proceedings of ACL}, pages 3603--3618, 2025.
+
+\bibitem[Ursell(1959)]{ursell}
+H. D. Ursell.
+\href{https://doi.org/10.1112/plms/s3-9.3.432}{Inequalities between sums of powers}.
+\emph{Proceedings of the London Mathematical Society}, s3-9(3):432--450, 1959.
+
+\bibitem[Wu and Yang(2021)]{wu}
+Yihong Wu and Pengkun Yang.
+\href{https://arxiv.org/abs/2104.07317}{Polynomial methods in statistical inference: Theory and practice}.
+arXiv:2104.07317, 2021.
+
+\end{thebibliography}
+\end{document}
